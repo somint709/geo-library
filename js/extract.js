@@ -253,7 +253,7 @@
       const quiz = (tt.match(/보자|하시오|봅시다|써 보|골라|서술|맞으면|틀리면|\?|\(\s*\)|빈칸|[①-⑤]/g) || []).length;
       if (quiz >= 1 || /학습\s*목표|단원\s*(마무리|정리|도입)|평가하기|스스로\s*점검|생각\s*열기|핵심\s*정리/.test(tt)) continue;
       const src = findSource(t);
-      if (!src && nl < 6) continue;
+      if (!src) continue;
       items.push({ blocks: [b.id], region: round(b), title: (inner[0] && inner[0].text.split('\n')[0].slice(0, 40)) || '읽기 자료', label: '', kind: '읽기 자료', source: src, text: t, conf: src ? 0.6 : 0.45, cont: 'none' });
       taken.push(b);
     }

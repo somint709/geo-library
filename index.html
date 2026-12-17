@@ -465,7 +465,7 @@ function errText(e, where) {
   if (c === 'pages') return `고른 파일은 ${e.n}쪽이에요. 처음 올린 PDF와 같은 파일을 골라 주세요.`;
   if (c === 'quota_exceeded') return '저장 공간이 가득 찼어요(자료 개수 한도). 쓰지 않는 교과서를 지운 뒤 다시 해 주세요.';
   if (c === 'quota_or_state') return '파일 저장 공간이 부족해요. 쓰지 않는 교과서를 지운 뒤 다시 해 주세요.';
-  if (c === 'too_large') return '파일 조각이 32MB를 넘어 저장하지 못했어요. PDF를 나눠서 올려 주세요.';
+  if (c === 'too_large') return '한 쪽이 너무 커서(32MB 넘음) 저장하지 못했어요. 원본 PDF를 다시 고르고 \'이어서\'를 눌러 주세요. 그래도 안 되면 PDF를 나눠서 올려 주세요.';
   if (c === 'rate_limited' && e.reason === 'usage_limit') return 'Claude 사용 한도에 닿아 멈췄어요. 한도가 풀린 뒤 \'이어서\'를 눌러 주세요.';
   if (c === 'rate_limited' || c === 'resource_exhausted') return '요청이 한꺼번에 몰렸어요. 1~2분 뒤 다시 해 주세요.';
   if (c === 'not_granted' && where === 'ai') return 'AI 사용을 허락하지 않아 규칙으로 분석해요. AI를 쓰려면 다시 올릴 때 허락해 주세요.';
@@ -973,7 +973,13 @@ async function runJob(id) {
       check(); await readToc(id, src, n, useAI, ctl, stage);
       book = bookOf(id) || book;
     }
-    const saveTo = async (upto) => { const done = savedUpTo(bookOf(id) || book); if (bytes && done < Math.min(n, upto)) await saveOriginal(id, bytes, n, done, check, upto); };
+    const raster = async (p) => {
+      const pg = await fileDoc.getPage(p); const v1 = pg.getViewport({ scale: 1 });
+      const c = await renderPage(pg, Math.round(2600 * v1.width / Math.max(v1.width, v1.height))); pg.cleanup();
+      let q = 0.9, blob = await toBlob(c, 'image/jpeg', q); while (blob.size > 20e6 && q > 0.5) { q -= 0.15; blob = await toBlob(c, 'image/jpeg', q); }
+      const jpg = new Uint8Array(await blob.arrayBuffer()); c.width = c.height = 0; return { jpg, w: v1.width, h: v1.height };
+    };
+    const saveTo = async (upto) => { const done = savedUpTo(bookOf(id) || book); if (bytes && done < Math.min(n, upto)) await saveOriginal(id, bytes, n, done, check, upto, fileDoc ? raster : null); };
     let pages = job.pages && job.pages.length ? job.pages : null;
     if (!pages) { const r = parseRange(job.range, n); const [b0, b1] = r ? [1, n] : bodyRange(bookOf(id) || book, n); pages = []; for (let p = 1; p <= n; p++) if (r ? r.has(p) : p >= b0 && p <= b1) pages.push(p); await stage('pages', { pages, total: pages.length, idx: 0 }); }
     else await stage('pages', { total: pages.length });
@@ -1034,7 +1040,7 @@ async function runJob(id) {
 /* ---------- 원본 저장: 쪽 묶음 조각으로 ---------- */
 const libDocs = new Map();
 function savedUpTo(b) { let e = 0; for (const c of (b.chunks || []).slice().sort((x, y) => x.from - y.from)) { if (c.from > e + 1) break; e = Math.max(e, c.to); } return e; }
-async function saveOriginal(id, bytes, n, from0, check, upto = n) {
+async function saveOriginal(id, bytes, n, from0, check, upto = n, raster = null) {
   const L = await pdflib();
   let chunks = (bookOf(id).chunks || []).slice();
   let srcDoc = libDocs.get(id);
@@ -1050,9 +1056,16 @@ async function saveOriginal(id, bytes, n, from0, check, upto = n) {
     check();
     let b = Math.min(n, a + step - 1), out = await make(a, b);
     while (out.length > 30e6 && b > a) { b = a + Math.floor((b - a) / 2); out = await make(a, b); }
-    if (out.length > 31.5e6) throw { code: 'too_large' };
+    let flat = false;
+    if (out.length > 31.5e6) {
+      /* 한 쪽만으로 32MB가 넘으면(아주 큰 사진이 든 쪽) 그 쪽을 고화질 그림으로 바꿔 저장해요 */
+      if (!raster) throw { code: 'too_large' };
+      const r = await raster(a); const d = await L.PDFDocument.create(); const img = await d.embedJpg(r.jpg);
+      const pg = d.addPage([r.w, r.h]); pg.drawImage(img, { x: 0, y: 0, width: r.w, height: r.h }); out = await d.save(); flat = true;
+      if (out.length > 31.5e6) throw { code: 'too_large' };
+    }
     const up = await upload(new Blob([out], { type: 'application/pdf' }));
-    chunks.push({ id: up.id, from: a, to: b, size: up.sizeBytes });
+    chunks.push({ id: up.id, from: a, to: b, size: up.sizeBytes, ...(flat ? { flat: true } : {}) });
     await patch('books/' + id, { chunks });
     await setJob(id, { msg: `원본 저장 ${b}/${n}쪽` });
     a = b + 1;
@@ -1118,6 +1131,8 @@ ${list || '(블록 없음)'}
 할 일: 이 쪽에 실린 '자료'를 모두 찾아.
 자료 종류: ${KINDS.join(', ')}
 - 사진에는 위성 사진·항공 사진도 들어가. 기후 그래프는 기온·강수량 그래프야. 읽기 자료는 신문 기사·사례 글처럼 본문과 구별된 글이야.
+- 교과서 본문(설명하는 글)은 절대 자료로 넣지 마. 글 자료는 '읽기 자료'·'자료 1'·'사례' 같은 표식이 있거나 출처가 달린, 본문과 따로 상자에 실린 글만이야.
+- 단원마다 똑같이 되풀이되는 그림(단원 도입 장식, 캐릭터, 꼭지 아이콘, 쪽 장식)은 넣지 마.
 - 자료가 아닌 것 (넣지 마): 본문 설명글, 단원 제목·소제목, 학습 목표, 활동 지시문과 빈칸, 쪽 번호, 머리글, 장식 그림·아이콘, 단원 도입의 꾸밈 그림, 캐릭터·말풍선 삽화, 사람이 말하는 장면 같은 분위기용 삽화, QR 코드, 배경 무늬·띠, 쪽 모서리 꾸밈 사진, 작은 아이콘 그림, 활동 예시용 손그림.
 - 수업 자료로 쓸 만한 지도·사진·그래프·통계표·도표·읽기 자료만 골라. 정보가 담기지 않은 그림은 빼.
 - value: 이 자료를 수업 자료로 따로 모아 둘 가치 (0~1). 제목·출처·정보가 있는 지도·그래프·통계표·의미 있는 사진은 높게, 꾸밈 그림은 낮게.
@@ -1168,20 +1183,41 @@ async function analyzePage(book, src, p, useAI, opts, ctl, body) {
   }
   if (!list) { list = G.rulePage(ex.blocks, ex.lines, body).map((x) => ({ ...x })); if (!mode) mode = 'rule'; }
   for (const it of list) if (!it.text) it.text = G.regionText(ex.lines, it.region);
-  list = await dropJunk(book, p, list);
+  list = await dropJunk(book, p, list, ex.canvas);
   await savePageItems(book, p, list, ex.canvas, mode === 'ai' ? 'ai' : 'rule');
   ex.canvas.width = ex.canvas.height = 0;
   return { mode, body: pageBody };
 }
 /* 쓸모없는 그림 거르기: 아주 작은 것, 가느다란 띠, 가치 낮음, 제목 없는 그림(설정), 여러 쪽 같은 자리에 되풀이되는 꾸밈 */
 const sigOf = (r) => [r.x, r.y, r.w, r.h].map((v) => Math.round(v * 50)).join(',');
-async function dropJunk(book, p, list) {
+/* 그림 지문(dHash): 단원마다 되풀이되는 같은 그림을 알아보는 데 써요 */
+function dhashOf(src, r) {
+  const c = document.createElement('canvas'); c.width = 9; c.height = 8; const x = c.getContext('2d', { willReadFrequently: true });
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 9, 8);
+  if (r) x.drawImage(src, r.x * src.width, r.y * src.height, Math.max(1, r.w * src.width), Math.max(1, r.h * src.height), 0, 0, 9, 8); else x.drawImage(src, 0, 0, 9, 8);
+  const d = x.getImageData(0, 0, 9, 8).data; let h = '';
+  for (let yy = 0; yy < 8; yy++) { let v = 0; for (let xx = 0; xx < 8; xx++) { const i = (yy * 9 + xx) * 4, j = i + 4; const a = d[i] + d[i + 1] + d[i + 2], b = d[j] + d[j + 1] + d[j + 2]; v = (v << 1) | (a > b ? 1 : 0); } h += v.toString(16).padStart(2, '0'); }
+  return h;
+}
+function hamming(a, b) { if (!a || !b || a.length !== b.length) return 99; let n = 0; for (let i = 0; i < a.length; i += 2) { let v = parseInt(a.substr(i, 2), 16) ^ parseInt(b.substr(i, 2), 16); while (v) { n += v & 1; v >>= 1; } } return n; }
+const flatHash = (h) => !h || /^(00)+$|^(ff)+$/.test(h);
+async function dropJunk(book, p, list, canvas) {
   const keepUntitled = !!S.cfg.keepUntitled; const out = [];
   for (const it of list) {
     const r = it.region, a = r.w * r.h, asp = r.w / Math.max(r.h, 1e-4);
     if (a < 0.008 || asp > 12 || asp < 1 / 12) continue;
     if (it.value != null && it.value < 0.35) continue;
     if (it.untitled && !keepUntitled) continue;
+    /* 본문 글: 표식(자료 1, 읽기 자료…)도 출처도 없는 글 자료는 교과서 본문이라 빼요 */
+    if (it.kind === '읽기 자료' && !it.label && !it.source) continue;
+    /* 단원마다 되풀이되는 같은 그림(단원 표지 장식, 캐릭터, 아이콘 등) */
+    if (canvas && it.kind !== '읽기 자료') {
+      try { it.ph = dhashOf(canvas, r); } catch (e) { it.ph = null; }
+      if (it.ph && !flatHash(it.ph) && !it.label) {
+        const same = S.items.filter((i) => i.bookId === book.id && !i.manual && !i.edited && !i.checked && !i.label && i.ph && i.regions && i.regions[0] && i.regions[0].p !== p && hamming(i.ph, it.ph) <= 6);
+        if (same.length >= 1) { for (const o of same) { await del('items/' + o.id).catch(() => {}); if (o.img) assets.delete(o.img).catch(() => {}); } continue; }
+      }
+    }
     if (!it.label && ['사진', '기타', '그림'].includes(it.kind) || it.untitled) {
       const sig = sigOf(r);
       const same = S.items.filter((i) => i.bookId === book.id && !i.manual && !i.edited && !i.label && i.regions && i.regions[0] && i.regions[0].p !== p && sigOf(i.regions[0]) === sig);
@@ -1198,7 +1234,7 @@ async function savePageItems(book, p, list, canvas, by) {
     const cb = await cropBlob(canvas, it.region); if (!cb) continue;
     const up = await upload(cb.blob);
     const id = uid('i');
-    await put('items/' + id, { bookId: book.id, subjectId: book.subjectId, title: it.title, label: it.label, kind: it.kind, source: it.source, text: it.text, regions: [{ p, ...it.region }], conf: +it.conf.toFixed(2), ...recheck({ conf: it.conf, by, title: it.title }, it.text, it.kind), by, cont: it.cont, img: up.id, iw: cb.w, ih: cb.h, order: p * 1000 + Math.round(it.region.y * 999), createdAt: Date.now() });
+    await put('items/' + id, { bookId: book.id, subjectId: book.subjectId, title: it.title, label: it.label, kind: it.kind, source: it.source, text: it.text, regions: [{ p, ...it.region }], conf: +it.conf.toFixed(2), ...(it.ph ? { ph: it.ph } : {}), ...recheck({ conf: it.conf, by, title: it.title }, it.text, it.kind), by, cont: it.cont, img: up.id, iw: cb.w, ih: cb.h, order: p * 1000 + Math.round(it.region.y * 999), createdAt: Date.now() });
   }
 }
 
@@ -1485,6 +1521,23 @@ async function tidySubject(sid, goneItems = new Set(), goneBook = null) {
   const sb = subOf(sid);
   if (!books.length && sb && sb.common) await patch('subjects/' + sid, { common: null }).catch(() => {});
 }
+async function dedupeRepeats() {
+  const its = S.items.filter((i) => i.img && !i.ph && i.kind !== '읽기 자료');
+  for (const i of its) { try { const im = await loadImg(BLOB + i.img); const h = dhashOf(im); i.ph = h; await patch('items/' + i.id, { ph: h }).catch(() => {}); } catch (e) {} }
+  const gone = new Set(); let n = 0;
+  for (const b of S.books) {
+    const cand = S.items.filter((i) => i.bookId === b.id && i.ph && !flatHash(i.ph) && !i.label && !i.manual && !i.edited && !i.checked && i.regions && i.regions[0]);
+    for (const a of cand) {
+      if (gone.has(a.id)) continue;
+      const grp = cand.filter((o) => !gone.has(o.id) && hamming(o.ph, a.ph) <= 6);
+      if (new Set(grp.map((o) => o.regions[0].p)).size < 2) continue;
+      for (const o of grp) { gone.add(o.id); n++; await del('items/' + o.id).catch(() => {}); if (o.img) assets.delete(o.img).catch(() => {}); }
+    }
+  }
+  const body = S.items.filter((i) => !gone.has(i.id) && i.kind === '읽기 자료' && !i.label && !i.source && !i.manual && !i.edited && !i.checked && i.by !== 'manual');
+  for (const o of body) { n++; await del('items/' + o.id).catch(() => {}); if (o.img) assets.delete(o.img).catch(() => {}); }
+  if (n) note(`단원마다 되풀이되는 그림과 표식·출처 없는 본문 글 ${n}건을 정리했어요.`, 'ok');
+}
 let tidied = false;
 async function tidyAll() {
   if (tidied || !S.editor || !['subjects', 'books', 'items', 'topics', 'jobs'].every((k) => S.loaded[k])) return;
@@ -1499,6 +1552,7 @@ async function tidyAll() {
     for (const o of out) { await del('items/' + o.id).catch(() => {}); if (o.img) assets.delete(o.img).catch(() => {}); }
     if (out.length) note(`'${b.name}'의 앞쪽(표지·구성·차례)이나 뒤쪽(부록·정답)에서 잡힌 자료 ${out.length}건을 정리했어요.`, 'ok');
   }
+  await dedupeRepeats();
   const fix = S.items.filter((i) => !!i.check !== needCheck(i));
   for (let k = 0; k < fix.length; k += 10) await Promise.all(fix.slice(k, k + 10).map((i) => patch('items/' + i.id, { check: needCheck(i) }).catch(() => {})));
   for (const sb of S.subjects) {
