@@ -226,15 +226,15 @@
       reg = union(parts);
       const t = regionText(lines, reg);
       const title = first.replace(CAP, '').replace(/^[\s.:·]+/, '').trim() || `${word} ${num}`;
-      items.push({ blocks: parts.map((p) => p.id), region: round(reg), title, label: `${word.replace(/\s/g, '')} ${num}`, kind: guessKind(word, t, !!best && !boxOnly), source: findSource(t), text: t, conf: best ? 0.55 : 0.4, cont: /\(계속\)/.test(first) ? 'prev' : 'none' });
+      items.push({ blocks: parts.map((p) => p.id), region: round(reg), title, label: `${word.replace(/\s/g, '')} ${num}`, kind: guessKind(word, t, !!best && !boxOnly), source: findSource(t), text: t, conf: best ? 0.7 : 0.5, cont: /\(계속\)/.test(first) ? 'prev' : 'none' });
       used.add(tb.id);
     }
     const taken = items.map((i) => i.region);
     for (const v of vis) {
-      if (used.has(v.id) || area(v) < 0.03) continue;
+      if (used.has(v.id) || area(v) < 0.05) continue;
       if (taken.some((r) => inter(r, v) > 0.5 * area(v))) continue;
       const t = regionText(lines, v);
-      items.push({ blocks: [v.id], region: round(v), title: '제목 없는 그림', label: '', kind: guessKind('', t, true), source: findSource(t), text: t, conf: 0.3, cont: 'none' });
+      items.push({ blocks: [v.id], region: round(v), title: '제목 없는 그림', label: '', kind: guessKind('', t, true), source: findSource(t), text: t, conf: 0.3, cont: 'none', untitled: true });
       used.add(v.id); taken.push(v);
     }
     for (const b of boxes) {
@@ -251,8 +251,48 @@
 
   /* 차례 */
   const TOC_HEAD = /차\s*례|목\s*차|CONTENTS/i;
-  const ROMAN = 'ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ';
-  function isTocLike(lines) { return rows(lines).filter((l) => (/\d{1,3}\s*$/.test(l.t) || /^\s*\d{1,3}\s+\S/.test(l.t)) && l.t.length > 3).length >= 5; }
+  const ROMAN = 'ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ';
+  const ROMAN12 = [...'ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX'];
+  const NUM = /^\d{1,3}$/;
+  /* 차례 한 쪽: 제목 줄과 오른쪽(또는 왼쪽) 쪽 번호를 같은 높이끼리 짝짓기. 여러 단이어도 단마다 따로 짝지음. */
+  function tocPairs(lines) {
+    const L = [];
+    for (const l of lines) {
+      const t = l.t.replace(/\s+/g, ' ').trim(); if (!t || l.fs < 6.5) continue;
+      const cy = l.cy ?? l.y + l.h / 2;
+      const m = t.match(/^(.*?\S)[\s·.…‥_-]{2,}(\d{1,3})$/) || t.match(/^(.*?[^\d\s])\s*[·.…‥_]{2,}\s*(\d{1,3})$/);
+      if (m && !NUM.test(t)) { const fw = l.w * (m[2].length / t.length); L.push({ ...l, t: m[1].replace(/[·.…‥\s]+$/, ''), cy, w: l.w - fw * 1.5 }); L.push({ ...l, t: m[2], cy, x: l.x + l.w - fw, w: fw }); }
+      else { const f = t.match(/^(\d{1,3})\s+((?:\d{1,2}[.)]\s*)?[^\d\s].*\S)$/); if (f) { const fw = l.w * (f[1].length / t.length); L.push({ ...l, t: f[1], cy, w: fw }); L.push({ ...l, t: f[2], cy, x: l.x + fw * 1.5, w: l.w - fw * 1.5 }); } else L.push({ ...l, t, cy }); }
+    }
+    const nums = L.filter((l) => NUM.test(l.t)), texts = L.filter((l) => !NUM.test(l.t) && /[가-힣A-Za-z]/.test(l.t));
+    const used = new Set(), out = [];
+    const sameRow = (a, b) => Math.abs(a.cy - b.cy) < Math.max(a.h, b.h) * 0.6;
+    for (const n of nums.sort((a, b) => a.x - b.x)) {
+      const row = L.filter((q) => q !== n && sameRow(q, n));
+      const leftNum = row.filter((q) => NUM.test(q.t) && q.x < n.x).reduce((m, q) => Math.max(m, q.x + q.w), -1);
+      let cand = texts.filter((q) => !used.has(q) && sameRow(q, n) && q.x + q.w <= n.x + 0.01 && q.x > leftNum - 0.005);
+      let title = null;
+      if (cand.length) {
+        cand.sort((a, b) => (b.x + b.w) - (a.x + a.w)); const parts = [cand[0]];
+        for (const q of cand.slice(1)) { const g = parts[parts.length - 1].x - (q.x + q.w); if (g < (q.fs * 3) / (q.W || 600)) parts.push(q); }
+        parts.forEach((q) => used.add(q)); parts.reverse();
+        title = { t: parts.map((q) => q.t).join(' '), x: parts[0].x, fs: Math.max(...parts.map((q) => q.fs)) };
+      } else {
+        const r = texts.filter((q) => !used.has(q) && sameRow(q, n) && q.x >= n.x + n.w - 0.005 && q.x - (n.x + n.w) < (n.fs * 4) / (n.W || 600)).sort((a, b) => a.x - b.x)[0];
+        if (r) { used.add(r); title = { t: r.t, x: n.x, fs: r.fs }; }
+      }
+      if (!title) continue;
+      const tt = title.t.replace(/^[·.…‥\s]+|[·.…‥\s]+$/g, '').trim();
+      if (tt.length < 2) continue;
+      out.push({ title: tt, page: +n.t, x: title.x, cy: n.cy, h: n.h, fs: title.fs });
+    }
+    return { pairs: out, rest: texts.filter((q) => !used.has(q)) };
+  }
+  function tocScore(lines) {
+    const { pairs } = tocPairs(lines);
+    return pairs.filter((p) => p.page > 0 && p.page < 600 && p.title.length <= 60).length;
+  }
+  function isTocLike(lines) { return tocScore(lines) >= 5; }
   function rows(lines) {
     const rs = [];
     for (const l of lines.map((q) => ({ ...q, cy: q.cy ?? q.y + q.h / 2 })).sort((a, b) => a.cy - b.cy || a.x - b.x)) {
@@ -261,30 +301,76 @@
     }
     return rs.map((r) => ({ t: r.parts.sort((a, b) => a.x - b.x).map((p) => p.t).join(' '), fs: r.fs, x: Math.min(...r.parts.map((p) => p.x)) }));
   }
-  function parseTocLines(lines) {
-    const out = [];
-    for (const l of rows(lines)) {
-      const t = l.t.replace(/\s+/g, ' ').trim();
-      let m = t.match(/^(.*?\S)[\s·.…‥_-]{1,}(\d{1,3})$/);
-      if (!m) { const f = t.match(/^(\d{1,3})\s+(\D.*\S)$/); if (f) m = [t, f[2], f[1]]; }
-      if (!m) {
-        if (new RegExp('^[' + ROMAN + ']').test(t) || /^\d{1,2}\.\s*\D/.test(t) || /^\(\d+\)/.test(t)) m = [t, t, ''];
-        else continue;
-      }
-      let title = m[1].replace(/[·.…‥\s]+$/, '').trim(); const page = m[2] ? +m[2] : null;
-      if (title.length < 2 || /^\d+$/.test(title)) continue;
-      let level = 3;
-      if (new RegExp('^[' + ROMAN + ']').test(title) || /^[IVX]+\s*[.)]/.test(title) || /^(제\s*)?\d+\s*단원|^대단원/.test(title)) level = 1;
-      else if (/^\d{1,2}\s*[.)]?\s*\D/.test(title) && !/^\d+\s*-\s*\d+/.test(title)) level = 2;
-      else if (/^\(?\d+\)|^[①-⑳]|^\d+\s*-\s*\d+|^[가-하]\./.test(title)) level = 3;
-      else level = l.fs >= 12 ? 1 : 2;
-      out.push({ level, title, page });
+  const RX = new RegExp('^[' + ROMAN + ']');
+  function levelOf(title, fs, big) {
+    if (RX.test(title) || /^[IVX]+\s*[.)]/.test(title) || /^(제\s*)?\d+\s*단원|^대단원/.test(title)) return 1;
+    if (/^\(?\d+\)|^[①-⑳]|^\d+\s*-\s*\d+|^[가-하]\./.test(title)) return 3;
+    if (/^\d{1,2}\s*[.)]?\s*\D/.test(title)) return 2;
+    return fs >= big ? 1 : 2;
+  }
+  /* pagesLines: [[줄...], [줄...]] 차례 쪽마다 */
+  function parseToc(pagesLines) {
+    const all = [];
+    pagesLines.forEach((lines, pi) => {
+      const { pairs, rest } = tocPairs(lines);
+      if (!pairs.length) return;
+      const fsMed = pairs.map((p) => p.fs).sort((a, b) => a - b)[pairs.length >> 1];
+      const hMed = pairs.map((p) => p.h).sort((a, b) => a - b)[pairs.length >> 1];
+      /* 단 나누기: 제목 시작 x */
+      const xs = pairs.map((p) => p.x).sort((a, b) => a - b), cols = [];
+      for (const x of xs) { if (!cols.length || x - cols[cols.length - 1].max > 0.08) cols.push({ min: x, max: x }); else cols[cols.length - 1].max = x; }
+      const colOf = (x) => { let k = 0; cols.forEach((c, i) => { if (c.min <= x + 0.1) k = i; }); return k; };
+      /* 대단원 제목: 짝 없는 줄 가운데 글자가 크거나 로마 숫자로 시작하고, 아래에 짝 지은 줄이 있는 것 */
+      const heads = rest.filter((q) => {
+        const t = q.t.trim(); if (t.length < 2 || t.length > 40 || TOC_HEAD.test(t) || /^\d/.test(t)) return false;
+        if (!(RX.test(t) || q.fs >= fsMed * 1.12)) return false;
+        const c = colOf(q.x); return pairs.some((p) => colOf(p.x) === c && p.cy > q.cy && p.cy - q.cy < hMed * 10);
+      }).map((q) => ({ head: true, title: q.t.trim(), x: q.x, cy: q.cy ?? q.y + q.h / 2, fs: q.fs }));
+      /* 같은 높이에 붙은 대단원 제목 조각 합치기 */
+      const hs = [];
+      for (const h of heads.sort((a, b) => a.cy - b.cy || a.x - b.x)) { const o = hs.find((q) => colOf(q.x) === colOf(h.x) && Math.abs(q.cy - h.cy) < hMed * 0.8); if (o) o.title += ' ' + h.title; else hs.push(h); }
+      for (const e of [...hs, ...pairs]) all.push({ ...e, pi, col: colOf(e.x), fsMed });
+    });
+    if (!all.length) return [];
+    all.sort((a, b) => a.pi - b.pi || a.col - b.col || a.cy - b.cy);
+    const big = Math.max(...all.filter((e) => !e.head).map((e) => e.fsMed)) * 1.12;
+    const anyHead = all.some((e) => e.head);
+    /* 묶음(대단원 + 아래 항목) 만들기 */
+    const groups = []; let cur = null;
+    for (const e of all) {
+      if (e.head) { cur = { head: e, items: [], pi: e.pi, col: e.col }; groups.push(cur); continue; }
+      const lastP = cur && cur.items.length ? cur.items[cur.items.length - 1].page : null;
+      if (!cur || cur.pi !== e.pi || cur.col !== e.col || (lastP != null && e.page < lastP)) { cur = { head: null, items: [], pi: e.pi, col: e.col }; groups.push(cur); }
+      cur.items.push(e);
     }
-    for (let i = out.length - 1; i >= 0; i--) if (out[i].page == null) out[i].page = (out[i + 1] && out[i + 1].page) || null;
+    let gs = groups.filter((g) => g.items.length);
+    gs.forEach((g) => { const ps = g.items.map((i) => i.page); g.min = Math.min(...ps); g.max = Math.max(...ps); });
+    /* 특별 코너(쪽이 여러 단원에 흩어진 묶음)는 뺌 */
+    /* 특별 코너(쪽이 여러 단원에 흩어진 묶음)는 뺌: 겹치는 묶음이 없어질 때까지 가장 많이 겹치는 것부터 */
+    const ov = (g, o) => o !== g && o.min < g.max && g.min < o.max;
+    for (;;) {
+      let worst = null, wn = 0;
+      for (const g of gs) { const k = gs.filter((o) => ov(g, o)).length; const sc = k * 10 + (g.head ? 0 : 5) + (g.max - g.min) / 100; if (k && sc > wn) { wn = sc; worst = g; } }
+      if (!worst) break; gs = gs.filter((g) => g !== worst);
+    }
+    gs.sort((a, b) => a.min - b.min);
+    const out = [];
+    for (const g of gs) {
+      if (g.head) out.push({ level: 1, title: g.head.title, page: g.min });
+      for (const i of g.items.sort((a, b) => a.page - b.page)) {
+        let lv = levelOf(i.title, i.fs, big);
+        if (g.head && lv === 1) lv = 2; else if (anyHead && lv === 1 && !RX.test(i.title)) lv = 2;
+        out.push({ level: lv, title: i.title, page: i.page });
+      }
+    }
     const lv = [...new Set(out.map((o) => o.level))].sort();
     if (lv.length && lv[0] > 1) out.forEach((o) => (o.level -= lv[0] - 1));
+    /* 대단원 번호가 그림이라 글자로 없으면 Ⅰ, Ⅱ… 붙이기 */
+    const tops = out.filter((o) => o.level === 1 && !/^(부록|정답|찾아보기|참고|사진 출처)/.test(o.title));
+    if (tops.length >= 2 && tops.length <= 20 && !tops.some((o) => RX.test(o.title) || /^\d/.test(o.title))) tops.forEach((o, i) => (o.title = ROMAN12[i] + '. ' + o.title));
     return out;
   }
+  function parseTocLines(lines) { return parseToc([lines]); }
 
   /* 인쇄 쪽 번호 찾기: 위·아래 여백의 숫자만 있는 글 */
   function printedNumber(items) {
@@ -300,5 +386,5 @@
     return { pdf: p[0], printed: p[1] };
   }
 
-  g.GeoExtract = { textItems, toLines, toBlocks, graphics, buildBlocks, bodyFont, regionText, regionTextFromItems, rulePage, TOC_HEAD, isTocLike, parseTocLines, printedNumber, offsetFrom, union, area, inter, round, findSource, CAP };
+  g.GeoExtract = { textItems, toLines, toBlocks, graphics, buildBlocks, bodyFont, regionText, regionTextFromItems, rulePage, TOC_HEAD, isTocLike, tocScore, parseToc, parseTocLines, printedNumber, offsetFrom, union, area, inter, round, findSource, CAP };
 })(typeof window !== 'undefined' ? window : globalThis);

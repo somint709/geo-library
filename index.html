@@ -621,9 +621,9 @@ function drawSide() {
   const subCount = (id) => S.items.filter((i) => { const b = bookOf(i.bookId); return b && (!id || b.subjectId === id); }).length;
   const html = `<div class="sg"><h3>과목</h3><button type="button" class="sitem" data-ssub="" aria-pressed="${!S.sub}">모든 과목<i>${subCount(null)}</i></button>${S.subjects.map((s) => `<button type="button" class="sitem" data-ssub="${esc(s.id)}" aria-pressed="${S.sub === s.id}">${esc(s.name)}<i>${subCount(s.id)}</i></button>`).join('')}</div>
   <div class="sg"><button type="button" class="sitem" data-f="all" aria-pressed="${f.t === 'all'}">전체 자료<i>${all.length}</i></button><button type="button" class="sitem" data-f="check" aria-pressed="${f.t === 'check'}">확인이 필요한 자료<i>${all.filter((i) => i.check).length}</i></button></div>
-  <div class="sg"><h3>공통 단원 목차</h3>${(S.sub ? [subOf(S.sub)].filter(Boolean) : S.subjects).map((sb) => `${S.sub ? '' : `<p class="bk">${esc(sb.name)}</p>`}${commonOf(sb) ? `<ul class="tree">${tocTree(commonOf(sb).units).map((n) => cnodeHTML(sb, n, cc)).join('')}</ul>` : '<small class="mute" style="padding:0 10px">기준 목차가 아직 없어요.</small>'}`).join('')}
+  <div class="sg"><h3>공통 단원 목차</h3>${(S.sub ? [subOf(S.sub)].filter(Boolean) : S.subjects).map((sb) => `${S.sub ? '' : `<p class="bk">${esc(sb.name)}</p>`}${commonOf(sb) && S.books.some((b) => b.subjectId === sb.id) ? `<ul class="tree">${tocTree(commonOf(sb).units).map((n) => cnodeHTML(sb, n, cc)).join('')}</ul>` : '<small class="mute" style="padding:0 10px">기준 목차가 아직 없어요.</small>'}`).join('')}
   <button type="button" class="sitem" data-f="nocommon" aria-pressed="${f.t === 'nocommon'}">공통 단원에 짝이 없는 자료<i>${all.filter((i) => !itemCommon(i)).length}</i></button></div>
-  <div class="sg"><button type="button" class="sitem" data-f="topics" aria-pressed="${f.t === 'topics' || f.t === 'topic'}">주제별<i>${subTopics(S.sub).length}</i></button><button type="button" class="sitem" data-f="regions" aria-pressed="${f.t === 'regions' || f.t === 'area'}">지역별<i>${subTopics(S.sub).filter((t) => t.cat === 'region').length}</i></button><button type="button" class="sitem" data-f="notopic" aria-pressed="${f.t === 'notopic'}">주제가 없는 자료<i>${all.filter((i) => !(i.topicIds && i.topicIds.length)).length}</i></button></div>
+  <div class="sg"><button type="button" class="sitem" data-f="topics" aria-pressed="${f.t === 'topics' || f.t === 'topic'}">주제별<i>${liveTopics(all).length}</i></button><button type="button" class="sitem" data-f="regions" aria-pressed="${f.t === 'regions' || f.t === 'area'}">지역별<i>${liveTopics(all).filter((t) => t.cat === 'region').length}</i></button><button type="button" class="sitem" data-f="notopic" aria-pressed="${f.t === 'notopic'}">주제가 없는 자료<i>${all.filter((i) => !(i.topicIds && i.topicIds.length)).length}</i></button></div>
   <div class="sg"><a class="sitem" href="#marks">내 표시<i>${Object.entries(S.marks).filter(([id, m]) => hasMark(m) && all.some((i) => i.id === id)).length}</i></a></div>
   ${sideRemoteHTML()}`;
   const side = $('#side'); if (side.dataset.h !== html) { side.innerHTML = html; side.dataset.h = html; }
@@ -645,7 +645,9 @@ function drawExplore() {
   if (f.t === 'notopic') fl = '주제가 없는 자료';
   if (f.t === 'topics') fl = '주제별 보기'; if (f.t === 'regions') fl = '지역별 보기';
   if (f.t === 'remote') { const R = S.remote[f.key]; const l = (S.cfg.links || []).find((x) => libKey(x.url) === f.key); fl = `다른 자료실: ${(l && l.name) || (R && R.lib.name) || ''}`; }
-  $('#filterLbl').innerHTML = fl ? `<span class="fchip">${esc(fl)}<button type="button" data-f="all" aria-label="거르기 풀기">✕</button></span>` : '';
+  $('#filterLbl').innerHTML = (fl ? `<span class="fchip">${esc(fl)}<button type="button" data-f="all" aria-label="거르기 풀기">✕</button></span>` : '') + (f.t === 'check' && S.editor && list.length ? ` <button type="button" class="btn sm" id="chkDel">보이는 ${list.length}건 지우기</button> <button type="button" class="btn sm" id="chkOk">보이는 ${list.length}건 확인 끝으로</button>` : '');
+  if ($('#chkDel')) $('#chkDel').onclick = () => bulkCheck(list, 'del');
+  if ($('#chkOk')) $('#chkOk').onclick = () => bulkCheck(list, 'ok');
   const lb = new Set(list.map((i) => i.bookId)); const gids = new Set(list.map((i) => i.groupId).filter(Boolean)); for (const i of S.items) if (i.groupId && gids.has(i.groupId)) lb.add(i.bookId);
   $('#countLbl').textContent = `${list.length}건 · 교과서 ${lb.size}권`;
   $('#sortSel').value = S.sort; $('#thumbTg').checked = S.thumbs;
@@ -810,6 +812,7 @@ async function openUpload(files) {
   <div class="fld"><span class="lb">PDF 파일</span><span class="hint">파일 하나가 교과서 한 권이에요. 여러 개를 한꺼번에 골라도 돼요.</span><div class="inl"><label class="btn" for="upFiles" style="display:inline-flex;align-items:center">파일 고르기</label><input type="file" id="upFiles" accept="application/pdf,.pdf" multiple class="hide"></div><div class="files" id="upList"></div></div>
   <div class="fld"><label for="upSub">과목</label><select id="upSub">${S.subjects.map((s) => `<option value="${esc(s.id)}" ${s.id === cur ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
   <label class="toggle"><input type="checkbox" id="upAI" ${aiOk ? 'checked' : 'disabled'}><span><b>AI로 쪽마다 분석 (권장)</b><br><small>${aiOk ? '켜면 내 Claude 사용량을 써요. 쪽마다 한 번씩 AI를 불러요. 끄면 글꼴·위치·\'그림 n\' 같은 표식으로 빠르게 분석해요.' : (LOCAL ? 'AI를 쓰려면 교과서 → \'사이트 설정\'에 Anthropic API 키를 넣어 주세요. 지금은 규칙으로 빠르게 분석해요.' : '이 화면에서는 AI를 쓸 수 없어 규칙으로 빠르게 분석해요.')}</small></span></label>
+  <label class="toggle"><input type="checkbox" id="upUntitled" ${S.cfg.keepUntitled ? 'checked' : ''}><span><b>제목 없는 그림도 모으기</b><br><small>끄면(기본) 제목·표식이 없는 꾸밈 그림, 아주 작은 그림, 여러 쪽에 되풀이되는 장식은 모으지 않아요.</small></span></label>
   <div class="fld" id="upPrecWrap"><span class="lb">AI 정밀도</span><div class="seg"><label><input type="radio" name="prec" value="0" checked> 기본</label><label><input type="radio" name="prec" value="1"> 정밀 (더 느림, 사용량 더 씀)</label></div></div>
   <div class="fld"><label for="upRange">분석할 PDF 쪽 범위</label><input type="text" id="upRange" placeholder="예: 1-40, 55 (비우면 전체)"><span class="hint">차례 쪽은 범위와 상관없이 읽어요. 원본은 전체를 저장해요.</span></div>
   <div class="fld"><span class="lb">저장 공간</span><div class="meter" id="upMeter"></div><span class="hint" id="upStore">저장 공간을 확인하는 중…</span><div id="upWarn"></div></div>
@@ -836,6 +839,7 @@ async function openUpload(files) {
   d.querySelector('#upAI').onchange = syncPrec; syncPrec();
   showFiles();
   d.querySelector('#upGo').onclick = async () => {
+    { const ku = d.querySelector('#upUntitled').checked; if (!!S.cfg.keepUntitled !== ku) { try { await put('config/main', { ...S.cfg, keepUntitled: ku }); S.cfg.keepUntitled = ku; } catch (e) {} } }
     const subjectId = d.querySelector('#upSub').value; const ai = d.querySelector('#upAI').checked; const precise = d.querySelector('[name=prec]:checked').value === '1';
     const range = d.querySelector('#upRange').value.trim();
     if (range && !parseRange(range, 9999)?.size) return note('쪽 범위를 \'1-40, 55\'처럼 적어 주세요.');
@@ -1098,7 +1102,9 @@ ${list || '(블록 없음)'}
 할 일: 이 쪽에 실린 '자료'를 모두 찾아.
 자료 종류: ${KINDS.join(', ')}
 - 사진에는 위성 사진·항공 사진도 들어가. 기후 그래프는 기온·강수량 그래프야. 읽기 자료는 신문 기사·사례 글처럼 본문과 구별된 글이야.
-- 자료가 아닌 것: 본문 설명글, 단원 제목·소제목, 학습 목표, 활동 지시문과 빈칸, 쪽 번호, 머리글, 장식 그림·아이콘.
+- 자료가 아닌 것 (넣지 마): 본문 설명글, 단원 제목·소제목, 학습 목표, 활동 지시문과 빈칸, 쪽 번호, 머리글, 장식 그림·아이콘, 단원 도입의 꾸밈 그림, 캐릭터·말풍선 삽화, 사람이 말하는 장면 같은 분위기용 삽화, QR 코드, 배경 무늬·띠, 쪽 모서리 꾸밈 사진, 작은 아이콘 그림, 활동 예시용 손그림.
+- 수업 자료로 쓸 만한 지도·사진·그래프·통계표·도표·읽기 자료만 골라. 정보가 담기지 않은 그림은 빼.
+- value: 이 자료를 수업 자료로 따로 모아 둘 가치 (0~1). 제목·출처·정보가 있는 지도·그래프·통계표·의미 있는 사진은 높게, 꾸밈 그림은 낮게.
 - 자료 하나에는 그림 블록과 그 제목·캡션·범례·출처 글 블록 번호를 함께 넣어.
 - 블록으로 영역을 잡기 어려우면 box에 [x, y, w, h] (0~1 비율)로 직접 적어.
 - title: 자료 제목 (표식은 빼고). label: '그림 3', '지도 2', '자료 1' 같은 표식 (없으면 빈 칸).
@@ -1107,7 +1113,7 @@ ${list || '(블록 없음)'}
 - conf: 이 자료의 영역과 정보가 맞다는 확신 (0~1).
 - cont: 자료가 다음 쪽으로 이어지면 'next', 앞 쪽에서 이어졌으면 'prev', 둘 다면 'both', 아니면 'none'.
 ${scan ? '- 이 쪽은 글자 정보가 없는 스캔 쪽이야. 이미지를 보고 자료 글을 그대로 옮겨 적고, 영역은 box로 적어.\n' : ''}
-JSON 하나만 답해: {"items":[{"blocks":[3,7],"box":null,"title":"","label":"","kind":"지도","source":"","text":"","conf":0.9,"cont":"none"}]}
+JSON 하나만 답해: {"items":[{"blocks":[3,7],"box":null,"title":"","label":"","kind":"지도","source":"","text":"","conf":0.9,"value":0.9,"cont":"none"}]}
 자료가 없으면 {"items":[]}`;
 }
 function normAI(res, ex) {
@@ -1120,7 +1126,7 @@ function normAI(res, ex) {
     const reg = G.union(parts); reg.x = Math.max(0, reg.x); reg.y = Math.max(0, reg.y); reg.w = Math.min(1 - reg.x, reg.w); reg.h = Math.min(1 - reg.y, reg.h);
     const text = String(it.text || '').trim() || G.regionText(ex.lines, reg);
     const conf = Math.max(0, Math.min(1, +it.conf || 0.5));
-    out.push({ region: G.round(reg), title: String(it.title || '').trim().slice(0, 200), label: String(it.label || '').trim().slice(0, 40), kind: KINDS.includes(it.kind) ? it.kind : '기타', source: String(it.source || '').trim().slice(0, 200), text: text.slice(0, 20000), conf, cont: ['next', 'prev', 'both'].includes(it.cont) ? it.cont : 'none' });
+    out.push({ region: G.round(reg), title: String(it.title || '').trim().slice(0, 200), label: String(it.label || '').trim().slice(0, 40), kind: KINDS.includes(it.kind) ? it.kind : '기타', source: String(it.source || '').trim().slice(0, 200), text: text.slice(0, 20000), conf, value: isFinite(parseFloat(it.value)) ? Math.max(0, Math.min(1, +it.value)) : null, cont: ['next', 'prev', 'both'].includes(it.cont) ? it.cont : 'none' });
   }
   return out;
 }
@@ -1146,9 +1152,28 @@ async function analyzePage(book, src, p, useAI, opts, ctl, body) {
   }
   if (!list) { list = G.rulePage(ex.blocks, ex.lines, body).map((x) => ({ ...x })); if (!mode) mode = 'rule'; }
   for (const it of list) if (!it.text) it.text = G.regionText(ex.lines, it.region);
+  list = await dropJunk(book, p, list);
   await savePageItems(book, p, list, ex.canvas, mode === 'ai' ? 'ai' : 'rule');
   ex.canvas.width = ex.canvas.height = 0;
   return { mode, body: pageBody };
+}
+/* 쓸모없는 그림 거르기: 아주 작은 것, 가느다란 띠, 가치 낮음, 제목 없는 그림(설정), 여러 쪽 같은 자리에 되풀이되는 꾸밈 */
+const sigOf = (r) => [r.x, r.y, r.w, r.h].map((v) => Math.round(v * 50)).join(',');
+async function dropJunk(book, p, list) {
+  const keepUntitled = !!S.cfg.keepUntitled; const out = [];
+  for (const it of list) {
+    const r = it.region, a = r.w * r.h, asp = r.w / Math.max(r.h, 1e-4);
+    if (a < 0.008 || asp > 12 || asp < 1 / 12) continue;
+    if (it.value != null && it.value < 0.35) continue;
+    if (it.untitled && !keepUntitled) continue;
+    if (!it.label && ['사진', '기타', '그림'].includes(it.kind) || it.untitled) {
+      const sig = sigOf(r);
+      const same = S.items.filter((i) => i.bookId === book.id && !i.manual && !i.edited && !i.label && i.regions && i.regions[0] && i.regions[0].p !== p && sigOf(i.regions[0]) === sig);
+      if (same.length >= 2) { for (const o of same) { await del('items/' + o.id).catch(() => {}); if (o.img) assets.delete(o.img).catch(() => {}); } continue; }
+    }
+    out.push(it);
+  }
+  return out;
 }
 async function savePageItems(book, p, list, canvas, by) {
   const old = S.items.filter((i) => i.bookId === book.id && !i.manual && !i.edited && i.regions && i.regions[0] && i.regions[0].p === p);
@@ -1173,13 +1198,16 @@ async function readToc(id, src, n, useAI, ctl, stage, forcePages) {
     pages.push({ p, items, lines, text: lines.map((l) => l.t).join('\n') }); pg.cleanup();
   }
   let tocPages = [];
-  const start = forcePages ? null : pages.find((x) => G.TOC_HEAD.test(x.text.slice(0, 300)) && (G.isTocLike(x.lines) || x.lines.length > 6));
+  for (const x of pages) x.score = G.tocScore(x.lines);
+  const best = pages.reduce((m, x) => (!m || x.score > m.score ? x : m), null);
+  const start = forcePages ? null : (pages.find((x) => G.TOC_HEAD.test(x.text.slice(0, 300)) && (x.score >= 3 || x.lines.length > 6)) || (best && best.score >= 6 ? best : null));
   if (forcePages) tocPages = forcePages.filter((p) => p >= 1 && p <= n);
   else if (start) {
     tocPages = [start.p];
-    for (let p = start.p + 1; p <= Math.min(L, start.p + 7); p++) { if (G.isTocLike(pages[p - 1].lines)) tocPages.push(p); else break; }
-    if (useAI) for (let p = start.p + 1; p <= Math.min(n, start.p + 3); p++) if (!tocPages.includes(p)) tocPages.push(p);
-    tocPages.sort((a, b) => a - b);
+    for (let p = start.p + 1; p <= Math.min(L, start.p + 7); p++) { if (pages[p - 1].score >= 5) tocPages.push(p); else break; }
+    for (let p = start.p - 1; p >= 1 && p >= start.p - 3; p--) { if (pages[p - 1].score >= 5) tocPages.unshift(p); else break; }
+    if (useAI) { const last = tocPages[tocPages.length - 1]; if (last + 1 <= n && !tocPages.includes(last + 1)) tocPages.push(last + 1); }
+    tocPages.sort((a, b) => a - b)
   }
   else if (useAI) {
     try {
@@ -1225,7 +1253,11 @@ JSON 하나만: {"units":[{"level":1,"title":"Ⅰ. 국토 인식과 지리 정�
       if (toc.length) how = 'ai';
     } catch (e) { if (e && (e.code === 'cancelled' || (e.code === 'rate_limited' && e.reason === 'usage_limit'))) throw e; toc = []; }
   }
-  if (!toc.length && tocPages.length) { for (const p of tocPages) { let ls; if (pages[p - 1]) ls = pages[p - 1].lines; else { const pg = await src.page(p); const vp = pg.getViewport({ scale: 1 }); ls = G.toLines(G.textItems(await pg.getTextContent(), vp)); pg.cleanup(); } toc.push(...G.parseTocLines(ls)); } }
+  let ruleToc = [];
+  if (tocPages.length) { const PL = []; for (const p of tocPages) { if (pages[p - 1]) PL.push(pages[p - 1].lines); else { const pg = await src.page(p); const vp = pg.getViewport({ scale: 1 }); PL.push(G.toLines(G.textItems(await pg.getTextContent(), vp))); pg.cleanup(); } } ruleToc = G.parseToc(PL); }
+  const maxP = (t) => Math.max(0, ...t.map((u) => u.page || 0));
+  if (!toc.length) { toc = ruleToc; how = 'rule'; }
+  else if (ruleToc.length >= 6 && maxP(ruleToc) > maxP(toc) * 1.3 && ruleToc.length > toc.length) { toc = ruleToc; how = 'rule'; }
   if (!toc.length) { toc = [{ level: 1, title: book.name, page: null }]; how = 'file'; }
   for (let i = toc.length - 1; i >= 0; i--) if (toc[i].page == null && toc[i + 1]) toc[i].page = toc[i + 1].page;
   toc.forEach((u) => (u.id = uid('u')));
@@ -1405,8 +1437,44 @@ async function deleteBook(id) {
     await cleanupGroups(its.map((i) => i.groupId));
     for (const ch of b.chunks || []) { if (ch.id) await assets.delete(ch.id).catch(() => {}); if (ch.drive) { idb.del(ch.drive); try { await gdCall('trash_file', { fileId: ch.drive }); } catch (x) {} } }
     await del('books/' + id);
+    await tidySubject(b.subjectId, new Set(its.map((i) => i.id)), id);
     delete $('#ov').dataset.busy; closeDlg(); note('교과서를 지웠어요.', 'ok'); refreshUsage();
   } catch (e) { delete $('#ov').dataset.busy; closeDlg(); note(errText(e, 'write'), 'bad'); }
+}
+
+async function bulkCheck(list, mode) {
+  const its = list.slice();
+  const ok = await ask(mode === 'del' ? '자료 한꺼번에 지우기' : '확인 끝으로 표시', mode === 'del' ? `지금 보이는 확인 필요 자료 ${its.length}건을 지워요. 되돌릴 수 없어요. 지울까요?` : `지금 보이는 자료 ${its.length}건을 확인 끝으로 표시해요.`, mode === 'del' ? '지우기' : '표시하기', mode === 'del');
+  if (!ok) return;
+  let k = 0;
+  for (const i of its) {
+    try {
+      if (mode === 'del') { await del('items/' + i.id); if (i.img) assets.delete(i.img).catch(() => {}); }
+      else await patch('items/' + i.id, { check: false, checkWhy: [], checked: true });
+    } catch (e) {}
+    if (++k % 10 === 0) note(`${k}/${its.length}건 처리 중…`);
+  }
+  if (mode === 'del') { await cleanupGroups(its.map((i) => i.groupId)).catch(() => {}); const sids = new Set(its.map((i) => i.subjectId)); for (const sid of sids) await tidySubject(sid, new Set(its.map((i) => i.id))); }
+  note(mode === 'del' ? `${its.length}건을 지웠어요.` : `${its.length}건을 확인 끝으로 표시했어요.`, 'ok');
+}
+/* 교과서를 지운 뒤 남은 주제·기준 목차 정리 */
+async function tidySubject(sid, goneItems = new Set(), goneBook = null) {
+  if (!S.editor || !sid) return;
+  const live = S.items.filter((i) => !goneItems.has(i.id) && i.bookId !== goneBook && bookOf(i.bookId));
+  for (const t of S.topics.filter((x) => x.subjectId === sid)) if (!live.some((i) => (i.topicIds || []).includes(t.id))) await del('topics/' + t.id).catch(() => {});
+  const books = S.books.filter((b) => b.subjectId === sid && b.id !== goneBook);
+  const sb = subOf(sid);
+  if (!books.length && sb && sb.common) await patch('subjects/' + sid, { common: null }).catch(() => {});
+}
+let tidied = false;
+async function tidyAll() {
+  if (tidied || !S.editor || !['subjects', 'books', 'items', 'topics', 'jobs'].every((k) => S.loaded[k])) return;
+  tidied = true;
+  for (const sb of S.subjects) {
+    const books = S.books.filter((b) => b.subjectId === sb.id);
+    const orphanTopics = S.topics.some((t) => t.subjectId === sb.id && !S.items.some((i) => bookOf(i.bookId) && (i.topicIds || []).includes(t.id)));
+    if ((!books.length && sb.common) || orphanTopics) await tidySubject(sb.id);
+  }
 }
 
 /* ---------- 글 검사 ---------- */
@@ -2270,6 +2338,7 @@ async function cleanTopics(sid) { for (const t of subTopics(sid)) if (!S.items.s
 
 /* ---------- 주제별·지역별 보기 ---------- */
 const chipT = (t, n) => `<button type="button" class="tchip c-${t.cat}" data-topic="${esc(t.id)}">${esc(t.name)}<i>${n}</i></button>`;
+function liveTopics(items) { const used = new Set(); for (const i of items) for (const id of i.topicIds || []) used.add(id); return subTopics(S.sub).filter((t) => used.has(t.id)); }
 function topicCounts(items) { const c = {}; for (const i of items) for (const id of i.topicIds || []) c[id] = (c[id] || 0) + 1; return c; }
 function topicIndexHTML(items) {
   const cnt = topicCounts(items); const subs = S.sub ? [subOf(S.sub)].filter(Boolean) : S.subjects; let h = '';
@@ -3094,7 +3163,7 @@ async function boot() {
   const subscribe = (col, key, sort) => db.collection(col).onSnapshot((s) => {
     S[key] = s.docs.map((d) => ({ id: d.id, ...d.data() })); if (sort) S[key].sort(sort);
     if (!s.metadata.fromCache) { S.loaded[key] = true; if (key === 'items') { clearTimeout(slow); if ($('#note').style.display === 'block' && /불러오지/.test($('#noteText').textContent)) note(''); } }
-    render();
+    render(); if (!tidied) setTimeout(tidyAll, 1500);
     if (key === 'jobs' && S.editor && !pumping && S.jobs.some((j) => j.state === 'queued' && S.session.has(j.id))) pump();
   }, (e) => note(errText(e), 'bad'));
   subscribe('subjects', 'subjects', (a, b) => (a.order || 0) - (b.order || 0));
