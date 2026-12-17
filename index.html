@@ -535,6 +535,22 @@ function unitPath(book, p) {
   return path.filter(Boolean);
 }
 const jobOf = (bookId) => S.jobs.find((j) => j.id === bookId);
+/* 본문 쪽 범위: 표지·이 책의 구성·차례 같은 앞쪽과 부록·정답·찾아보기 같은 뒤쪽은 자료를 찾지 않아요 */
+const BACK = /^(부록|정답|찾아보기|참고\s*문헌|사진\s*출처|도움\s*받은|자료\s*출처)/;
+function bodyRange(book, n) {
+  n = n || book.pdfPages || 9999;
+  let s = Math.max(0, ...(book.tocPages || [])) + 1, e = n;
+  const toc = book.toc || [];
+  if (book.offset) {
+    const first = toc.find((u) => u.page != null && !BACK.test(u.title));
+    const f = first ? pdfOf(book, first.page) : null;
+    if (f && f > s && f <= Math.min(40, n)) s = f;
+    const back = toc.find((u) => u.level === 1 && u.page != null && BACK.test(u.title.replace(/^[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫIVX]+\.\s*/, '')));
+    const bp = back ? pdfOf(book, back.page) : null;
+    if (bp && bp > s + 10 && bp <= n) e = bp - 1;
+  }
+  return [Math.min(s, n), e];
+}
 
 /* ---------- 그리기 ---------- */
 let raf = 0;
@@ -959,7 +975,7 @@ async function runJob(id) {
     }
     const saveTo = async (upto) => { const done = savedUpTo(bookOf(id) || book); if (bytes && done < Math.min(n, upto)) await saveOriginal(id, bytes, n, done, check, upto); };
     let pages = job.pages && job.pages.length ? job.pages : null;
-    if (!pages) { const r = parseRange(job.range, n); pages = []; for (let p = 1; p <= n; p++) if (!r || r.has(p)) pages.push(p); await stage('pages', { pages, total: pages.length, idx: 0 }); }
+    if (!pages) { const r = parseRange(job.range, n); const [b0, b1] = r ? [1, n] : bodyRange(bookOf(id) || book, n); pages = []; for (let p = 1; p <= n; p++) if (r ? r.has(p) : p >= b0 && p <= b1) pages.push(p); await stage('pages', { pages, total: pages.length, idx: 0 }); }
     else await stage('pages', { total: pages.length });
     let idx = job.idx || 0, avg = job.avgMs || 0;
     book = bookOf(id) || book;
@@ -1260,6 +1276,9 @@ JSON 하나만: {"units":[{"level":1,"title":"Ⅰ. 국토 인식과 지리 정�
   else if (ruleToc.length >= 6 && maxP(ruleToc) > maxP(toc) * 1.3 && ruleToc.length > toc.length) { toc = ruleToc; how = 'rule'; }
   if (!toc.length) { toc = [{ level: 1, title: book.name, page: null }]; how = 'file'; }
   for (let i = toc.length - 1; i >= 0; i--) if (toc[i].page == null && toc[i + 1]) toc[i].page = toc[i + 1].page;
+  { const gs = []; for (const u of toc) { if (u.level === 1 || !gs.length) gs.push([u]); else gs[gs.length - 1].push(u); }
+    const fp = (g) => { const p = g.find((u) => u.page != null); return p ? p.page : 1e9; };
+    if (gs.length > 1 && gs.some((g, i) => i && fp(g) < fp(gs[i - 1]))) toc = gs.map((g, i) => [g, i]).sort((a, b) => fp(a[0]) - fp(b[0]) || a[1] - b[1]).flatMap((x) => x[0]); }
   toc.forEach((u) => (u.id = uid('u')));
   const cur = bookOf(id) || book;
   await patch('books/' + id, { toc, tocSource: how, tocPages, offset: cur.offsetManual ? cur.offset : offset, bodyFont: body, tocDone: true });
@@ -1473,6 +1492,13 @@ async function tidyAll() {
   const bad = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ue000-\uf8ff]/;
   const dirty = S.items.filter((i) => bad.test(i.text || '') || bad.test(i.title || ''));
   for (let k = 0; k < dirty.length; k += 10) await Promise.all(dirty.slice(k, k + 10).map((i) => patch('items/' + i.id, { text: G.cleanTxt(i.text || '').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').trim(), title: G.cleanTxt(i.title || '').replace(/\s+/g, ' ').trim() }).catch(() => {})));
+  for (const b of S.books) {
+    const j = jobOf(b.id); if (j && j.state !== 'done') continue; if (!b.tocDone || b.range) continue;
+    const [b0, b1] = bodyRange(b);
+    const out = S.items.filter((i) => i.bookId === b.id && !i.manual && !i.edited && !i.checked && i.by !== 'manual' && i.regions && i.regions[0] && (i.regions[0].p < b0 || i.regions[0].p > b1));
+    for (const o of out) { await del('items/' + o.id).catch(() => {}); if (o.img) assets.delete(o.img).catch(() => {}); }
+    if (out.length) note(`'${b.name}'의 앞쪽(표지·구성·차례)이나 뒤쪽(부록·정답)에서 잡힌 자료 ${out.length}건을 정리했어요.`, 'ok');
+  }
   const fix = S.items.filter((i) => !!i.check !== needCheck(i));
   for (let k = 0; k < fix.length; k += 10) await Promise.all(fix.slice(k, k + 10).map((i) => patch('items/' + i.id, { check: needCheck(i) }).catch(() => {})));
   for (const sb of S.subjects) {
