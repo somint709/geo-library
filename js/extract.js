@@ -28,10 +28,15 @@
   const round = (r) => ({ x: +r.x.toFixed(4), y: +r.y.toFixed(4), w: +r.w.toFixed(4), h: +r.h.toFixed(4) });
 
   /* 글 조각 → 정규화 좌표 */
+  /* 일부 교과서 PDF는 띄어쓰기를 눈에 안 보이는 제어 문자(\x07)로, ○·× 같은 기호를 글꼴 전용 문자로 넣어 둬요. */
+  const PUA = { '\ue288': '○' };
+  function cleanTxt(t) { return String(t == null ? '' : t).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u00a0\u2000-\u200b\u3000]/g, ' ').replace(/[\ue000-\uf8ff]/g, (c) => PUA[c] || '□'); }
   function textItems(tc, vp) {
     const W = vp.width, H = vp.height, out = [];
-    for (const it of tc.items) {
-      if (!it.str || !it.str.trim()) continue;
+    for (const it0 of tc.items) {
+      if (!it0.str) continue;
+      const it = { ...it0, str: cleanTxt(it0.str) };
+      if (!it.str.trim()) { if (out.length && it.str.length) out[out.length - 1].sp = true; continue; }
       const t = it.transform;
       const fs = Math.hypot(t[2], t[3]) || it.height || 10;
       const wid = it.width || fs * it.str.length * 0.55;
@@ -55,7 +60,8 @@
       }
       if (best) {
         const x1 = Math.max(best.x + best.w, it.x + it.w), y0 = Math.min(best.y, it.y), y1 = Math.max(best.y + best.h, it.y + it.h);
-        const sp = it.x - (best.x + best.w) > (it.fs * 0.25) / it.W ? ' ' : '';
+        const last = best.parts[best.parts.length - 1];
+        const sp = (last && last.sp) || it.x - (best.x + best.w) > (it.fs * 0.25) / it.W ? ' ' : '';
         best.parts.push(it); best.t += sp + it.s; best.w = x1 - best.x; best.y = y0; best.h = y1 - y0; best.cy = (y0 + y1) / 2;
         best.fs = Math.max(best.fs, it.fs);
       } else lines.push({ x: it.x, y: it.y, w: it.w, h: it.h, cy, t: it.s, fs: it.fs, parts: [it] });
@@ -243,7 +249,12 @@
       const nl = inner.reduce((s, t) => s + t.lines.length, 0);
       if (nl < 3) continue;
       const t = regionText(lines, b);
-      items.push({ blocks: [b.id], region: round(b), title: (inner[0] && inner[0].text.split('\n')[0].slice(0, 40)) || '읽기 자료', label: '', kind: '읽기 자료', source: findSource(t), text: t, conf: 0.35, cont: 'none' });
+      const tt = t.replace(/\s+/g, ' ');
+      const quiz = (tt.match(/보자|하시오|봅시다|써 보|골라|서술|맞으면|틀리면|\?|\(\s*\)|빈칸|[①-⑤]/g) || []).length;
+      if (quiz >= 1 || /학습\s*목표|단원\s*(마무리|정리|도입)|평가하기|스스로\s*점검|생각\s*열기|핵심\s*정리/.test(tt)) continue;
+      const src = findSource(t);
+      if (!src && nl < 6) continue;
+      items.push({ blocks: [b.id], region: round(b), title: (inner[0] && inner[0].text.split('\n')[0].slice(0, 40)) || '읽기 자료', label: '', kind: '읽기 자료', source: src, text: t, conf: src ? 0.6 : 0.45, cont: 'none' });
       taken.push(b);
     }
     return items;
@@ -386,5 +397,5 @@
     return { pdf: p[0], printed: p[1] };
   }
 
-  g.GeoExtract = { textItems, toLines, toBlocks, graphics, buildBlocks, bodyFont, regionText, regionTextFromItems, rulePage, TOC_HEAD, isTocLike, tocScore, parseToc, parseTocLines, printedNumber, offsetFrom, union, area, inter, round, findSource, CAP };
+  g.GeoExtract = { cleanTxt, textItems, toLines, toBlocks, graphics, buildBlocks, bodyFont, regionText, regionTextFromItems, rulePage, TOC_HEAD, isTocLike, tocScore, parseToc, parseTocLines, printedNumber, offsetFrom, union, area, inter, round, findSource, CAP };
 })(typeof window !== 'undefined' ? window : globalThis);

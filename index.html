@@ -1124,9 +1124,9 @@ function normAI(res, ex) {
     const parts = rs.slice(); if (bx && bx.w > 0.01 && bx.h > 0.01) parts.push(bx);
     if (!parts.length) continue;
     const reg = G.union(parts); reg.x = Math.max(0, reg.x); reg.y = Math.max(0, reg.y); reg.w = Math.min(1 - reg.x, reg.w); reg.h = Math.min(1 - reg.y, reg.h);
-    const text = String(it.text || '').trim() || G.regionText(ex.lines, reg);
+    const text = G.cleanTxt(String(it.text || '')).trim() || G.regionText(ex.lines, reg);
     const conf = Math.max(0, Math.min(1, +it.conf || 0.5));
-    out.push({ region: G.round(reg), title: String(it.title || '').trim().slice(0, 200), label: String(it.label || '').trim().slice(0, 40), kind: KINDS.includes(it.kind) ? it.kind : '기타', source: String(it.source || '').trim().slice(0, 200), text: text.slice(0, 20000), conf, value: isFinite(parseFloat(it.value)) ? Math.max(0, Math.min(1, +it.value)) : null, cont: ['next', 'prev', 'both'].includes(it.cont) ? it.cont : 'none' });
+    out.push({ region: G.round(reg), title: G.cleanTxt(it.title).replace(/\s+/g, ' ').trim().slice(0, 200), label: String(it.label || '').trim().slice(0, 40), kind: KINDS.includes(it.kind) ? it.kind : '기타', source: String(it.source || '').trim().slice(0, 200), text: text.slice(0, 20000), conf, value: isFinite(parseFloat(it.value)) ? Math.max(0, Math.min(1, +it.value)) : null, cont: ['next', 'prev', 'both'].includes(it.cont) ? it.cont : 'none' });
   }
   return out;
 }
@@ -1470,6 +1470,9 @@ let tidied = false;
 async function tidyAll() {
   if (tidied || !S.editor || !['subjects', 'books', 'items', 'topics', 'jobs'].every((k) => S.loaded[k])) return;
   tidied = true;
+  const bad = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ue000-\uf8ff]/;
+  const dirty = S.items.filter((i) => bad.test(i.text || '') || bad.test(i.title || ''));
+  for (let k = 0; k < dirty.length; k += 10) await Promise.all(dirty.slice(k, k + 10).map((i) => patch('items/' + i.id, { text: G.cleanTxt(i.text || '').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').trim(), title: G.cleanTxt(i.title || '').replace(/\s+/g, ' ').trim() }).catch(() => {})));
   const fix = S.items.filter((i) => !!i.check !== needCheck(i));
   for (let k = 0; k < fix.length; k += 10) await Promise.all(fix.slice(k, k + 10).map((i) => patch('items/' + i.id, { check: needCheck(i) }).catch(() => {})));
   for (const sb of S.subjects) {
