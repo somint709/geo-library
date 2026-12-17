@@ -27,7 +27,7 @@ h1,h2,h3{line-height:1.2;margin:0}
 .btn.sm{min-height:36px;padding:5px 11px;font-size:14px}
 .btn:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-input[type=text],input[type=search],input[type=number],select,textarea{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:9px 12px;font-size:16px;min-height:44px}
+input[type=text],input[type=search],input[type=number],input[type=password],select,textarea{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:9px 12px;font-size:16px;min-height:44px}
 small,.mute{color:var(--mute)}
 .hide{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -427,6 +427,7 @@ button.tchip:hover{background:color-mix(in srgb,var(--tc) 18%,transparent)}
 <div id="ov" class="ov hide"></div>
 <div id="drop" class="hide">PDF를 놓으면 올리기 창이 열려요</div>
 
+<script src="js/standalone.js"></script>
 <script src="js/extract.js"></script>
 <script>
 {
@@ -438,6 +439,8 @@ const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slic
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fmtMB = (b) => (b >= 1e9 ? (b / 1e9).toFixed(2) + 'GB' : (b / 1e6).toFixed(1) + 'MB');
 const G = window.GeoExtract;
+const LOCAL = window.__GEO_LOCAL || null;
+const BLOB = LOCAL ? LOCAL.blobBase : '/_blob/';
 const KINDS = ['지도', '사진', '그래프', '통계표', '기후 그래프', '모식도·단면도', '읽기 자료', '기타'];
 const KCOL = { '지도': '#2f7d4f', '사진': '#8a5a33', '그래프': '#1d6fa5', '통계표': '#6b4fa0', '기후 그래프': '#c0392b', '모식도·단면도': '#b7791f', '읽기 자료': '#4a5568', '기타': '#718096' };
 const REGIONS = ['우리나라', '동아시아', '동남·남부 아시아', '서남아시아·북부 아프리카', '유럽', '사하라 이남 아프리카', '북부 아메리카', '중·남부 아메리카', '오세아니아·극지방'];
@@ -672,7 +675,7 @@ function drawExplore() {
 function cardHTML(i) {
   const b = bookOf(i.bookId); const p = i.regions && i.regions[0] ? i.regions[0].p : null;
   const g = groupOf(i.groupId); const gn = g ? new Set(S.items.filter((x) => x.groupId === g.id).map((x) => x.bookId)).size : 0;
-  const th = S.thumbs ? `<div class="th">${i.img ? `<img loading="lazy" alt="" src="/_blob/${esc(i.img)}">` : '<span class="mute">그림 없음</span>'}</div>` : '';
+  const th = S.thumbs ? `<div class="th">${i.img ? `<img loading="lazy" alt="" src="${BLOB}${esc(i.img)}">` : '<span class="mute">그림 없음</span>'}</div>` : '';
   return `<div class="cw"><a class="card" href="#item-${esc(i.id)}">${th}<div class="mt"><div><span class="kind" style="--k:${KCOL[i.kind] || '#718096'}">${esc(i.kind)}</span>${gn > 1 ? `<span class="gbadge">교과서 ${gn}권</span>` : ''}${yearBadge(i)}${i.check ? '<span class="chk">확인 필요</span>' : ''}</div><b>${esc((g && g.title) || i.title || '제목 없음')}</b><small>${esc(gn > 1 ? `${[...new Set(S.items.filter((x) => x.groupId === g.id).map((x) => (bookOf(x.bookId) || {}).name))].join(', ')}` : [i.label, b ? b.name : '', p ? pageLabel(b, p) : ''].filter(Boolean).join(' · '))}</small>${markLine(i)}</div></a>${bmButton(i)}</div>`;
 }
 $('#q').oninput = (e) => { S.q = e.target.value.trim(); S.limit = 120; if (S.view !== 'explore') location.hash = 'explore'; render(); };
@@ -806,7 +809,7 @@ async function openUpload(files) {
   const d = dialog(`<header><h2>교과서 PDF 올리기</h2><button class="btn sm" data-close type="button">닫기</button></header><div class="body">
   <div class="fld"><span class="lb">PDF 파일</span><span class="hint">파일 하나가 교과서 한 권이에요. 여러 개를 한꺼번에 골라도 돼요.</span><div class="inl"><label class="btn" for="upFiles" style="display:inline-flex;align-items:center">파일 고르기</label><input type="file" id="upFiles" accept="application/pdf,.pdf" multiple class="hide"></div><div class="files" id="upList"></div></div>
   <div class="fld"><label for="upSub">과목</label><select id="upSub">${S.subjects.map((s) => `<option value="${esc(s.id)}" ${s.id === cur ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
-  <label class="toggle"><input type="checkbox" id="upAI" ${aiOk ? 'checked' : 'disabled'}><span><b>AI로 쪽마다 분석 (권장)</b><br><small>${aiOk ? '켜면 내 Claude 사용량을 써요. 쪽마다 한 번씩 AI를 불러요. 끄면 글꼴·위치·\'그림 n\' 같은 표식으로 빠르게 분석해요.' : '이 화면에서는 AI를 쓸 수 없어 규칙으로 빠르게 분석해요.'}</small></span></label>
+  <label class="toggle"><input type="checkbox" id="upAI" ${aiOk ? 'checked' : 'disabled'}><span><b>AI로 쪽마다 분석 (권장)</b><br><small>${aiOk ? '켜면 내 Claude 사용량을 써요. 쪽마다 한 번씩 AI를 불러요. 끄면 글꼴·위치·\'그림 n\' 같은 표식으로 빠르게 분석해요.' : (LOCAL ? 'AI를 쓰려면 교과서 → \'사이트 설정\'에 Anthropic API 키를 넣어 주세요. 지금은 규칙으로 빠르게 분석해요.' : '이 화면에서는 AI를 쓸 수 없어 규칙으로 빠르게 분석해요.')}</small></span></label>
   <div class="fld" id="upPrecWrap"><span class="lb">AI 정밀도</span><div class="seg"><label><input type="radio" name="prec" value="0" checked> 기본</label><label><input type="radio" name="prec" value="1"> 정밀 (더 느림, 사용량 더 씀)</label></div></div>
   <div class="fld"><label for="upRange">분석할 PDF 쪽 범위</label><input type="text" id="upRange" placeholder="예: 1-40, 55 (비우면 전체)"><span class="hint">차례 쪽은 범위와 상관없이 읽어요. 원본은 전체를 저장해요.</span></div>
   <div class="fld"><span class="lb">저장 공간</span><div class="meter" id="upMeter"></div><span class="hint" id="upStore">저장 공간을 확인하는 중…</span><div id="upWarn"></div></div>
@@ -991,11 +994,11 @@ async function runJob(id) {
       try { const its = (await subjectItems(bk2.subjectId)).filter((i) => i.bookId === id && !(i.topicIds && i.topicIds.length)); await topicStage(bk2.subjectId, its, useAI, ctl, (m) => setJob(id, { msg: m })); }
       catch (e) { if (STOP(e) || (e && e.code === 'paused')) throw e; console.warn('주제 실패', e); }
     }
-    if (S.cfg.autoDrive && bookOf(id) && originInfo(bookOf(id)).site) {
+    if (!LOCAL && S.cfg.autoDrive && bookOf(id) && originInfo(bookOf(id)).site) {
       try { await moveBookToDrive(id, ctl, (m) => setJob(id, { msg: m })); }
       catch (e) { if (e && e.code === 'cancelled' && ctl.paused) throw { code: 'paused' }; note('분석은 끝났지만 원본을 드라이브로 옮기지 못했어요. ' + gdErr(e), 'bad'); }
     }
-    if (S.cfg.autoShare && okUrl(S.cfg.selfUrl)) { try { await setJob(id, { msg: '내 목록 올리는 중' }); await uploadList(); } catch (e) { console.warn('목록 올리기 실패', e); } }
+    if (!LOCAL && S.cfg.autoShare && okUrl(S.cfg.selfUrl)) { try { await setJob(id, { msg: '내 목록 올리는 중' }); await uploadList(); } catch (e) { console.warn('목록 올리기 실패', e); } }
     await setJob(id, { state: 'done', stage: 'topic', msg: '' });
     S.files.delete(id); refreshUsage();
   } catch (e) {
@@ -1223,7 +1226,7 @@ JSON 하나만: {"units":[{"level":1,"title":"Ⅰ. 국토 인식과 지리 정�
 /* ---------- 이어지는 자료 합치기 ---------- */
 function loadImg(url) { return new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; }); }
 async function stitch(ids) {
-  const imgs = await Promise.all(ids.map((i) => loadImg('/_blob/' + i)));
+  const imgs = await Promise.all(ids.map((i) => loadImg(BLOB + i)));
   const W = Math.max(...imgs.map((i) => i.naturalWidth)), gap = 10, H = imgs.reduce((s, i) => s + i.naturalHeight, 0) + gap * (imgs.length - 1);
   const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
   let y = 0; for (const i of imgs) { x.drawImage(i, 0, y); y += i.naturalHeight + gap; }
@@ -1434,7 +1437,7 @@ function hiCanvas(it) {
         return stackCanvas(parts);
       } catch (e) { console.warn('원본에서 그리지 못함', e); } finally { src.close(); }
     }
-    const img = await loadImg('/_blob/' + it.img);
+    const img = await loadImg(BLOB + it.img);
     const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d').drawImage(img, 0, 0); return c;
   })();
   hiCache.set(key, pr); pr.catch(() => hiCache.delete(key)); return pr;
@@ -1489,7 +1492,7 @@ function drawItem() {
   const nav = (d) => (ix >= 0 && list[ix + d] ? `href="#item-${esc(list[ix + d])}"` : 'aria-disabled="true"');
   w.innerHTML = `<div class="ihead"><a class="btn sm" href="#explore">← 목록으로</a><span class="sp"></span>${ix >= 0 ? `<span class="mute">${ix + 1} / ${list.length}</span>` : ''}<a class="btn sm" ${nav(-1)}>이전 자료</a><a class="btn sm" ${nav(1)}>다음 자료</a></div>
   <div class="iv">
-    <figure class="ifig">${it.img ? markBarHTML(it) : ''}<div class="capbox" id="capBox">${it.img ? `<img id="iImg" alt="${esc(it.title)}" src="/_blob/${esc(it.img)}" draggable="false"><canvas id="mkCv" class="mkcv"></canvas>` : '<p class="mute">그림 없음</p>'}<div class="csel hide" id="capSel"></div></div>
+    <figure class="ifig">${it.img ? markBarHTML(it) : ''}<div class="capbox" id="capBox">${it.img ? `<img id="iImg" alt="${esc(it.title)}" src="${BLOB}${esc(it.img)}" draggable="false"><canvas id="mkCv" class="mkcv"></canvas>` : '<p class="mute">그림 없음</p>'}<div class="csel hide" id="capSel"></div></div>
       <figcaption id="capBar" class="hide"><span id="capMsg">그림 위에서 끌어 저장할 부분을 골라 주세요.</span><span class="sp"></span><button class="btn sm pri" type="button" data-ia="capsave" disabled>부분 저장</button><button class="btn sm" type="button" data-ia="capcopy" disabled>부분 복사</button><button class="btn sm" type="button" data-ia="cap">끝내기</button></figcaption></figure>
     <div class="iinfo">
       <div><span class="kind" style="--k:${KCOL[it.kind] || '#718096'}">${esc(it.kind)}</span>${why.length ? `<span class="chk">확인 필요 · ${esc(why.join(', '))}</span>` : ''}</div>
@@ -1599,7 +1602,7 @@ async function reTextOne(it, btn) {
   });
 }
 async function aiFixText(it, ctl) {
-  const img = await loadImg('/_blob/' + it.img);
+  const img = await loadImg(BLOB + it.img);
   const c = scaled(Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight }), 1600);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   const jpg = await toBlob(c, 'image/jpeg', 0.88);
@@ -2060,7 +2063,7 @@ function groupHTML(it) {
   const g = groupOf(it.groupId);
   if (mem.length < 2) return S.editor ? `<div class="grp"><div class="grph"><h2>다른 교과서의 같은 자료</h2><button class="btn sm" type="button" data-ia="gjoin">다른 자료와 묶기</button></div><p class="mute" style="margin:0">아직 묶인 자료가 없어요.</p></div>` : '';
   return `<div class="grp"><div class="grph"><h2>같은 자료 · 교과서 ${new Set(mem.map((m) => m.bookId)).size}권</h2>${g ? `<span class="mute">대표 제목: ${esc(g.title)}</span>` : ''}<span class="sp"></span>${S.editor ? `<button class="btn sm" type="button" data-ia="gtitle">대표 제목 바꾸기</button><button class="btn sm" type="button" data-ia="gjoin">다른 자료와 묶기</button><button class="btn sm" type="button" data-ia="gleave">묶음에서 빼기</button>` : ''}</div>
-  <div class="grpl">${mem.map((m) => { const b = bookOf(m.bookId); const p = m.regions && m.regions[0] && m.regions[0].p; return `<a class="gcard${m.id === it.id ? ' on' : ''}" href="#item-${esc(m.id)}"><div class="th">${m.img ? `<img loading="lazy" alt="" src="/_blob/${esc(m.img)}">` : ''}</div><b>${esc(b ? b.name : '')}</b><small>${esc([m.label, p ? pageLabel(b, p) : ''].filter(Boolean).join(' · '))}</small><small>${esc(m.title)}</small></a>`; }).join('')}</div></div>`;
+  <div class="grpl">${mem.map((m) => { const b = bookOf(m.bookId); const p = m.regions && m.regions[0] && m.regions[0].p; return `<a class="gcard${m.id === it.id ? ' on' : ''}" href="#item-${esc(m.id)}"><div class="th">${m.img ? `<img loading="lazy" alt="" src="${BLOB}${esc(m.img)}">` : ''}</div><b>${esc(b ? b.name : '')}</b><small>${esc([m.label, p ? pageLabel(b, p) : ''].filter(Boolean).join(' · '))}</small><small>${esc(m.title)}</small></a>`; }).join('')}</div></div>`;
 }
 async function groupAct(act, it) {
   if (act === 'gtitle') {
@@ -2078,7 +2081,7 @@ function pickJoin(it) {
     const q = d.querySelector('#pjQ').value.trim().toLowerCase();
     const cand = S.items.filter((i) => i.bookId !== it.bookId && (bookOf(i.bookId) || {}).subjectId === b.subjectId && (!it.groupId || i.groupId !== it.groupId) && (!q || matchQ(i, q)))
       .map((i) => ({ i, s: pairScore(it, i) })).sort((x, y) => y.s - x.s).slice(0, 40);
-    d.querySelector('#pjL').innerHTML = cand.map(({ i }) => { const bb = bookOf(i.bookId); const p = i.regions && i.regions[0] && i.regions[0].p; return `<button type="button" class="gcard" data-pj="${esc(i.id)}"><div class="th">${i.img ? `<img loading="lazy" alt="" src="/_blob/${esc(i.img)}">` : ''}</div><b>${esc(i.title)}</b><small>${esc([bb ? bb.name : '', i.label, p ? pageLabel(bb, p) : ''].filter(Boolean).join(' · '))}</small>${i.groupId ? '<small class="chk">이미 묶음에 있어요</small>' : ''}</button>`; }).join('') || '<p class="mute">찾는 자료가 없어요.</p>';
+    d.querySelector('#pjL').innerHTML = cand.map(({ i }) => { const bb = bookOf(i.bookId); const p = i.regions && i.regions[0] && i.regions[0].p; return `<button type="button" class="gcard" data-pj="${esc(i.id)}"><div class="th">${i.img ? `<img loading="lazy" alt="" src="${BLOB}${esc(i.img)}">` : ''}</div><b>${esc(i.title)}</b><small>${esc([bb ? bb.name : '', i.label, p ? pageLabel(bb, p) : ''].filter(Boolean).join(' · '))}</small>${i.groupId ? '<small class="chk">이미 묶음에 있어요</small>' : ''}</button>`; }).join('') || '<p class="mute">찾는 자료가 없어요.</p>';
   };
   d.querySelector('#pjQ').oninput = draw; draw();
   d.querySelector('#pjL').onclick = async (e) => {
@@ -2323,7 +2326,7 @@ function drawTopicDet() {
   <div class="g2"><div class="fld"><label for="tpCat">갈래</label><select id="tpCat">${Object.entries(TCAT).map(([k, v]) => `<option value="${k}" ${t.cat === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
   ${t.cat === 'region' ? `<div class="fld"><label for="tpArea">권역</label><select id="tpArea"><option value="">정하지 않음</option>${regionsOf(sub).map((r) => `<option ${t.area === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>` : '<div></div>'}</div>
   <div class="fld"><label for="tpUnit">기준 목차 자리</label><select id="tpUnit"><option value="">자리 정하지 않음</option>${(c ? c.units : []).map((u) => `<option value="${esc(u.id)}" ${t.unit === u.id ? 'selected' : ''}>${'　'.repeat(u.level - 1)}${esc(u.title)}</option>`).join('')}</select></div>
-  <div class="fld"><span class="lb">이 주제가 붙은 자료 ${its.length}건</span><div class="tpits">${its.map((i) => `<div><a href="#item-${esc(i.id)}">${i.img ? `<img alt="" loading="lazy" src="/_blob/${esc(i.img)}">` : ''}<span>${esc(i.title || '제목 없음')}<small>${esc((bookOf(i.bookId) || {}).name || '')}</small></span></a><button type="button" class="btn sm" data-trm="${esc(i.id)}" aria-label="이 자료에서 주제 빼기">✕</button></div>`).join('') || '<p class="mute">없어요.</p>'}</div></div>
+  <div class="fld"><span class="lb">이 주제가 붙은 자료 ${its.length}건</span><div class="tpits">${its.map((i) => `<div><a href="#item-${esc(i.id)}">${i.img ? `<img alt="" loading="lazy" src="${BLOB}${esc(i.img)}">` : ''}<span>${esc(i.title || '제목 없음')}<small>${esc((bookOf(i.bookId) || {}).name || '')}</small></span></a><button type="button" class="btn sm" data-trm="${esc(i.id)}" aria-label="이 자료에서 주제 빼기">✕</button></div>`).join('') || '<p class="mute">없어요.</p>'}</div></div>
   <div><button class="btn bad" type="button" data-tp="tdel">이 주제 지우기 (모든 자료에서 빼기)</button></div>`;
 }
 async function tpRun(label, fn) {
@@ -2632,7 +2635,7 @@ async function driveDownload(fid) {
   const s = atob(b.replace(/-/g, '+').replace(/_/g, '/')); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u;
 }
 async function chunkBytes(c) {
-  if (c.id) { const r = await fetch('/_blob/' + c.id); if (!r.ok) throw { code: 'needfile' }; return new Uint8Array(await r.arrayBuffer()); }
+  if (c.id) { const r = await fetch(BLOB + c.id); if (!r.ok) throw { code: 'needfile' }; return new Uint8Array(await r.arrayBuffer()); }
   if (c.drive) {
     const hit = await idb.get(c.drive); if (hit) return new Uint8Array(hit);
     let u; try { u = await driveDownload(c.drive); } catch (e) { throw { code: 'drivefail', inner: e }; }
@@ -2795,11 +2798,12 @@ function drawStorage() {
   <label class="toggle"><input type="checkbox" id="stC" ${sc.cut.length ? 'checked' : 'disabled'}><span><b>분석하지 않은 쪽의 원본</b> ${cP}쪽 · 약 ${fmtMB(cB)}<br><small>지운 쪽은 원본 쪽 보기·다시 분석을 할 수 없어요.</small></span></label>
   <label class="toggle"><input type="checkbox" id="stK" ${P.keep12 ? 'checked' : ''}><span><b>차례가 있는 앞 12쪽은 남기기</b><br><small>목차를 다시 읽을 때 필요해요.</small></span></label>
   <div class="inl" style="margin-top:10px"><button class="btn pri" type="button" data-st="clean" ${busy || anyRunning() ? 'disabled' : ''}>골라서 정리하기</button>${anyRunning() ? '<span class="hint">분석이 끝난 뒤 정리할 수 있어요.</span>' : ''}</div>`}</div>
-  <div class="sec"><h3>구글 드라이브로 원본 옮기기</h3><p class="mute" style="margin:0 0 10px">원본 PDF를 내 드라이브의 '지리 자료실 원본' 폴더로 옮기고, 이 사이트에는 잘라 낸 자료 그림만 남겨요. 옮긴 뒤 다시 불러와 크기가 맞는지 확인해요. 원본 쪽 보기·영역 고치기·새 분석·고화질 저장은 드라이브에서 불러오고, 한 번 불러온 쪽은 이 기기에 기억해요.</p>
+  ${LOCAL ? `<div class="sec"><h3>백업</h3><p class="mute" style="margin:0 0 10px">GitHub 버전은 구글 드라이브 대신 백업 파일로 옮기고 보관해요. 교과서 → '사이트 설정' → '이 브라우저에 저장'에서 백업을 내보내거나 가져올 수 있어요.</p><button class="btn" type="button" data-st="site">사이트 설정 열기</button></div>` : `  <div class="sec"><h3>구글 드라이브로 원본 옮기기</h3><p class="mute" style="margin:0 0 10px">원본 PDF를 내 드라이브의 '지리 자료실 원본' 폴더로 옮기고, 이 사이트에는 잘라 낸 자료 그림만 남겨요. 옮긴 뒤 다시 불러와 크기가 맞는지 확인해요. 원본 쪽 보기·영역 고치기·새 분석·고화질 저장은 드라이브에서 불러오고, 한 번 불러온 쪽은 이 기기에 기억해요.</p>
   <label class="toggle"><input type="checkbox" id="stAuto" ${S.cfg.autoDrive ? 'checked' : ''}><span><b>새로 올린 교과서도 분석이 끝나면 자동으로 옮기기</b></span></label>
   <div class="stbooks">${books.map((b) => { const o = originInfo(b); return `<div><span><b>${esc(b.name)}</b><small>${esc(originText(b))}</small></span>${o.site ? `<button class="btn sm" type="button" data-stmove="${esc(b.id)}" ${busy ? 'disabled' : ''}>옮기기 (${o.site}쪽)</button>` : '<small class="ok">옮길 원본 없음</small>'}</div>`; }).join('') || '<p class="mute">교과서가 없어요.</p>'}</div>
   <div class="inl" style="margin-top:10px"><button class="btn pri" type="button" data-st="moveall" ${busy || !books.some((b) => originInfo(b).site) ? 'disabled' : ''}>모두 옮기기</button>${busy ? '<button class="btn bad" type="button" data-st="stop">멈추기</button>' : ''}</div>
   <p class="hint" style="margin:8px 0 0">공유받은 사람은 선생님 드라이브의 원본을 볼 수 없어서, 원본을 옮긴 교과서는 '원본 쪽 보기'가 안 되고 저장도 잘라 낸 그림 크기로 돼요.</p></div>
+`}
   <p id="stMsg" class="${/못|없어|거절|않아|연결/.test(P.msg) ? 'chk' : 'mute'}" style="margin:0">${esc(P.msg)}</p>`;
 }
 async function storChange(e) {
@@ -2817,6 +2821,7 @@ async function storRun(fn) {
 async function storClick(e) {
   const P = S.stor; if (!P) return; const x = e.target.closest('[data-st],[data-stmove]'); if (!x) return;
   if (x.dataset.st === 'stop') { if (P.ctl) P.ctl.paused = true; return; }
+  if (x.dataset.st === 'site') { closeDlg(); openSite(); return; }
   if (x.dataset.st === 'clean') {
     const pick = { orphans: $('#stO').checked, halted: $('#stH').checked, cut: $('#stC').checked }; const scan = P.scan;
     if (!pick.orphans && !pick.halted && !pick.cut) return;
@@ -2839,8 +2844,9 @@ function applyTheme() {
 
 /* ---------- 다른 자료실 ---------- */
 const LIST_PREFIX = '지리자료실목록_';
-function libKey(url) { const m = String(url || '').match(/artifact\/([A-Za-z0-9_-]{6,})/); return m ? m[1] : null; }
-const okUrl = (u) => /^https:\/\/claude\.ai\//.test(String(u || '')) && !!libKey(u);
+function libKey(url) { const u = String(url || ''); const m = u.match(/artifact\/([A-Za-z0-9_-]{6,})/); if (m) return m[1]; if (!/^https?:\/\/[^/]+/.test(u)) return null; const k = u.replace(/^https?:\/\//, '').replace(/[#?].*$/, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 80); return k.length >= 6 ? k : null; }
+const okUrl = (u) => (/^https:\/\/[^\s/]+\.[^\s/]+/.test(String(u || '')) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(String(u || ''))) && !!libKey(u);
+const selfUrlOf = () => S.cfg.selfUrl || (LOCAL ? location.origin + location.pathname : '');
 S.remote = {};
 function onRemote(docs) {
   const by = {};
@@ -2867,7 +2873,7 @@ function buildList() {
     const cu = c && commonOf(sb) ? (commonOf(sb).units.find((u) => u.id === c) || {}).title : '';
     return { id: i.id, t: i.title || '', k: i.kind, l: i.label || '', s: i.source || '', b: b ? b.name : '', sj: sb ? sb.name : '', p: p ? pageLabel(b, p) : '', u: cu || '', tp: topicNames(i), y: yearOf(i) || null, x: (i.text || '').replace(/\s+/g, ' ').slice(0, 160) };
   });
-  return { v: 1, lib: { name: (S.cfg.siteName || '').trim() || '지리 자료실', url: S.cfg.selfUrl || '', key: libKey(S.cfg.selfUrl), theme: S.cfg.theme || 'kr' }, updatedAt: Date.now(), items };
+  return { v: 1, lib: { name: (S.cfg.siteName || '').trim() || '지리 자료실', url: selfUrlOf(), key: libKey(selfUrlOf()), theme: S.cfg.theme || 'kr' }, updatedAt: Date.now(), items };
 }
 async function uploadList(msg) {
   if (!okUrl(S.cfg.selfUrl)) throw { code: 'noself' };
@@ -2889,6 +2895,10 @@ async function fetchLib(link, msg) {
   const fid = fs.length ? findId(fs[0]) : null; if (!fid) throw { code: 'nolist', name: link.name };
   msg && msg(`'${link.name}' 목록을 받는 중이에요…`);
   const u = await driveDownload(fid); const data = JSON.parse(new TextDecoder('utf-8').decode(u));
+  return ingestList(link, data);
+}
+async function ingestList(link, data) {
+  const key = libKey(link.url); if (!key) throw { code: 'badurl' };
   const items = (Array.isArray(data.items) ? data.items : []).filter((x) => x && typeof x.id === 'string' && /^[A-Za-z0-9_-]+$/.test(x.id)).map((x) => ({ id: x.id, t: String(x.t || '').slice(0, 200), k: KINDS.includes(x.k) ? x.k : '기타', l: String(x.l || '').slice(0, 40), s: String(x.s || '').slice(0, 200), b: String(x.b || '').slice(0, 80), sj: String(x.sj || '').slice(0, 40), p: String(x.p || '').slice(0, 40), u: String(x.u || '').slice(0, 120), tp: (Array.isArray(x.tp) ? x.tp : []).map(String).slice(0, 10), y: Number(x.y) || null, x: String(x.x || '').slice(0, 160) }));
   const lib = { name: link.name, url: link.url, key, theirName: String((data.lib && data.lib.name) || '').slice(0, 60), updatedAt: Number(data.updatedAt) || null };
   const parts = []; let cur = [], size = 0;
@@ -2908,6 +2918,7 @@ function libErr(e) {
   return gdErr(e);
 }
 async function autoShare() {
+  if (LOCAL) return;
   if (!S.editor || !S.cfg.autoShare || !okUrl(S.cfg.selfUrl) || S.sharing) return;
   if (S.cfg.listAt && Date.now() - S.cfg.listAt < 6 * 3600e3) return;
   S.sharing = true; try { await uploadList(); } catch (e) { console.warn('목록 자동 올리기 실패', e); } finally { S.sharing = false; }
@@ -2922,10 +2933,10 @@ function remoteCard(lib, x) {
 }
 function remoteView(key) {
   const R = S.remote[key]; const link = (S.cfg.links || []).find((l) => libKey(l.url) === key);
-  if (!R) return `<div class="empty" style="grid-column:1/-1"><h2>아직 받은 목록이 없어요</h2><p class="mute">${S.editor ? '\'새로 받기\'를 누르면 그 자료실이 드라이브에 올린 목록을 받아 와요.' : '자료실을 만든 선생님이 목록을 받으면 여기에 보여요.'}</p>${S.editor && link ? `<button class="btn pri" type="button" data-rfetch="${esc(key)}">새로 받기</button>` : ''}</div>`;
+  if (!R) return `<div class="empty" style="grid-column:1/-1"><h2>아직 받은 목록이 없어요</h2><p class="mute">${S.editor ? (LOCAL ? '그 자료실에서 내보낸 목록 파일(.json)을 가져오면 여기에 보여요.' : '\'새로 받기\'를 누르면 그 자료실이 드라이브에 올린 목록을 받아 와요.') : '자료실을 만든 선생님이 목록을 받으면 여기에 보여요.'}</p>${S.editor && link ? (LOCAL ? `<label class="btn pri" style="display:inline-flex;align-items:center">목록 파일 가져오기<input type="file" accept=".json,application/json" class="hide" data-rimport></label>` : `<button class="btn pri" type="button" data-rfetch="${esc(key)}">새로 받기</button>`) : ''}</div>`;
   const q = S.q.toLowerCase(); const list = R.items.filter((x) => (!S.kind || x.k === S.kind) && (!q || remoteMatch(x, q)));
   const when = R.fetchedAt ? new Date(R.fetchedAt).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-  return `<div class="rhead" style="grid-column:1/-1"><div><h2>${esc(R.lib.name || '다른 자료실')}</h2><small class="mute">자료 ${R.items.length}건 · ${esc(when)}에 받음${R.lib.updatedAt ? ` · 그쪽에서 ${esc(new Date(R.lib.updatedAt).toLocaleDateString('ko-KR'))}에 올림` : ''}</small></div><span class="sp"></span><a class="btn sm" href="${esc(R.lib.url)}" target="_blank" rel="noopener">자료실 열기 ↗</a>${S.editor ? `<button class="btn sm" type="button" data-rfetch="${esc(key)}">새로 받기</button>` : ''}</div>` +
+  return `<div class="rhead" style="grid-column:1/-1"><div><h2>${esc(R.lib.name || '다른 자료실')}</h2><small class="mute">자료 ${R.items.length}건 · ${esc(when)}에 받음${R.lib.updatedAt ? ` · 그쪽에서 ${esc(new Date(R.lib.updatedAt).toLocaleDateString('ko-KR'))}에 올림` : ''}</small></div><span class="sp"></span><a class="btn sm" href="${esc(R.lib.url)}" target="_blank" rel="noopener">자료실 열기 ↗</a>${S.editor ? (LOCAL ? `<label class="btn sm" style="display:inline-flex;align-items:center">목록 파일 가져오기<input type="file" accept=".json,application/json" class="hide" data-rimport></label>` : `<button class="btn sm" type="button" data-rfetch="${esc(key)}">새로 받기</button>`) : ''}</div>` +
     (list.slice(0, S.limit).map((x) => remoteCard(R.lib, x)).join('') || '<p class="mute" style="grid-column:1/-1">찾는 자료가 없어요.</p>');
 }
 function remoteHitsHTML() {
@@ -2939,7 +2950,7 @@ function remoteHitsHTML() {
 }
 function sideRemoteHTML() {
   const links = S.cfg.links || [];
-  if (!links.length) return `<div class="sg"><h3>다른 자료실</h3><small class="mute" style="padding:0 10px">${S.editor ? '사이트 설정에서 연결할 자료실을 더해 주세요.' : '연결한 자료실이 없어요.'}</small></div>`;
+  if (!links.length) return `<div class="sg"><h3>다른 자료실</h3><small class="mute" style="padding:0 10px">${S.editor ? (LOCAL ? '다른 자료실의 목록 파일을 가져와 주세요.' : '사이트 설정에서 연결할 자료실을 더해 주세요.') : '연결한 자료실이 없어요.'}</small>${LOCAL && S.editor ? `<label class="sitem" style="cursor:pointer">목록 파일 가져오기<input type="file" accept=".json,application/json" class="hide" data-rimport></label>` : ''}</div>`;
   return `<div class="sg"><h3>다른 자료실</h3>${links.map((l) => { const k = libKey(l.url); const R = S.remote[k]; return `<button type="button" class="sitem" data-rlib="${esc(k)}" aria-pressed="${S.f.t === 'remote' && S.f.key === k}">${esc(l.name)}<i>${R ? R.items.length : '–'}</i></button>`; }).join('')}</div>`;
 }
 async function fetchOne(key, btn) {
@@ -2956,11 +2967,16 @@ function openSite() {
   const d = dialog(`<header><h2>사이트 설정</h2><button class="btn sm" data-close type="button">닫기</button></header><div class="body">
   <div class="sec"><h3>이 자료실</h3><div class="fld"><label for="ssName">이 자료실 이름</label><input type="text" id="ssName" value="${esc(c.siteName || '지리 자료실')}" placeholder="예: 한국지리 자료실"></div>
   <div class="fld" style="margin-top:10px"><span class="lb">테마</span><div class="seg"><label><input type="radio" name="ssTh" value="kr" ${c.theme !== 'world' ? 'checked' : ''}><span class="sw" style="--a:#1f5a3d;--b:#8a5a33"></span> 한국지리 (초록·흙색)</label><label><input type="radio" name="ssTh" value="world" ${c.theme === 'world' ? 'checked' : ''}><span class="sw" style="--a:#0b5f7a;--b:#1d7fa6"></span> 세계지리 (바다색)</label></div><span class="hint">색·로고·첫 화면 제목만 바뀌고 틀은 같아요.</span></div>
-  <div class="fld" style="margin-top:10px"><label for="ssUrl">이 자료실 주소</label><input type="text" id="ssUrl" value="${esc(c.selfUrl || '')}" placeholder="https://claude.ai/artifact/…"><span class="hint">claude.ai에서 이 자료실을 열었을 때의 주소를 붙여 넣어 주세요. 다른 자료실이 이 주소로 내 자료를 열어요.</span></div></div>
+  <div class="fld" style="margin-top:10px"><label for="ssUrl">이 자료실 주소</label><input type="text" id="ssUrl" value="${esc(c.selfUrl || (LOCAL ? selfUrlOf() : ''))}" placeholder="${LOCAL ? 'https://아이디.github.io/geo-library/' : 'https://claude.ai/artifact/…'}"><span class="hint">${LOCAL ? '이 자료실을 연 주소(GitHub Pages 주소)예요. 다른 자료실이 이 주소로 내 자료를 열어요.' : 'claude.ai에서 이 자료실을 열었을 때의 주소를 붙여 넣어 주세요. 다른 자료실이 이 주소로 내 자료를 열어요.'}</span></div></div>
   <div class="sec"><h3>연결한 자료실</h3><div id="ssLinks" class="sslinks"></div><button class="btn sm" type="button" id="ssAdd" style="margin-top:8px">+ 자료실 더하기</button>
-  <p class="hint" style="margin:10px 0 0">목록은 구글 드라이브의 '지리 자료실 목록' 폴더에 JSON 파일로 주고받아요. 동료 선생님 자료실이면 서로 그 폴더를 드라이브에서 공유해 주세요.</p></div>
-  <div class="sec"><h3>내 목록 올리기</h3><label class="toggle"><input type="checkbox" id="ssAuto" ${c.autoShare ? 'checked' : ''}><span><b>목록을 저절로 올리기</b><br><small>이 자료실을 열어 둔 동안 6시간마다, 그리고 분석이 끝날 때마다 올려요.</small></span></label>
-  <div class="inl"><button class="btn" type="button" id="ssUp">내 목록 지금 올리기</button><span class="hint" id="ssUpMsg">${c.listAt ? `마지막으로 올린 때: ${esc(new Date(c.listAt).toLocaleString('ko-KR'))}` : '아직 올린 적이 없어요.'}</span></div></div>
+  <p class="hint" style="margin:10px 0 0">${LOCAL ? '다른 자료실에서 내보낸 목록 파일(.json)을 가져오면 그 자료실이 여기에 저절로 더해져요.' : '목록은 구글 드라이브의 \'지리 자료실 목록\' 폴더에 JSON 파일로 주고받아요. 동료 선생님 자료실이면 서로 그 폴더를 드라이브에서 공유해 주세요.'}</p>${LOCAL ? `<div class="inl" style="margin-top:8px"><label class="btn sm" style="display:inline-flex;align-items:center">목록 파일 가져오기<input type="file" accept=".json,application/json" class="hide" data-rimport></label></div>` : ''}</div>
+  ${LOCAL ? `<div class="sec"><h3>내 목록 내보내기</h3><p class="hint" style="margin:0 0 8px">이 파일을 다른 자료실(동료 선생님 자료실, 세계지리 자료실)에서 '목록 파일 가져오기'로 넣으면, 그쪽 검색에 내 자료가 함께 나오고 누르면 이 자료실이 열려요.</p><div class="inl"><button class="btn" type="button" id="ssExp">내 목록 파일로 내보내기</button><span class="hint" id="ssUpMsg"></span></div></div>
+  <div class="sec"><h3>AI 분석 (Anthropic API 키)</h3><p class="hint" style="margin:0 0 8px">GitHub 버전은 Claude 구독이 아니라 Anthropic API 키로 AI를 불러요. 쓴 만큼 Anthropic에 따로 요금이 나가요(console.anthropic.com에서 키 만들기·요금 확인). 키는 이 브라우저에만 저장되고 이 사이트에서만 Anthropic으로 보내져요. 비워 두면 규칙으로만 분석해요.</p>
+  <div class="inl"><input type="password" id="ssKey" value="" placeholder="${LOCAL.getKey() ? '저장된 키가 있어요 (바꾸려면 새로 적기)' : 'sk-ant-…'}" autocomplete="off" style="flex:1;min-width:220px" aria-label="Anthropic API 키"><button class="btn" type="button" id="ssKeySave">키 저장</button>${LOCAL.getKey() ? '<button class="btn" type="button" id="ssKeyTest">연결 시험</button><button class="btn bad" type="button" id="ssKeyDel">키 지우기</button>' : ''}</div><p class="hint" id="ssKeyMsg" style="margin:6px 0 0">${LOCAL.getKey() ? 'AI 분석을 쓸 수 있어요.' : '키가 없어 규칙으로만 분석해요.'}</p></div>
+  <div class="sec"><h3>이 브라우저에 저장</h3><p class="hint" style="margin:0 0 8px">GitHub 버전은 교과서 원본, 잘라 낸 그림, 주제, 내 표시를 모두 이 브라우저에 저장해요. 다른 컴퓨터나 동료에게 옮기거나, 브라우저 기록을 지우기 전에 백업 파일을 내보내 주세요.</p><p style="margin:0 0 8px" id="ssPer">저장 상태를 확인하는 중…</p>
+  <label class="toggle"><input type="checkbox" id="ssWithOrig" checked><span><b>교과서 원본 PDF도 백업에 넣기</b><br><small>빼면 파일이 훨씬 작아지지만, 가져온 곳에서 원본 쪽 보기·다시 분석을 하려면 원본 PDF를 다시 골라야 해요.</small></span></label>
+  <div class="inl"><button class="btn pri" type="button" id="ssBak">백업 내보내기</button><label class="btn" style="display:inline-flex;align-items:center">백업 가져오기<input type="file" accept=".zip,application/zip" class="hide" id="ssRes"></label></div><p class="hint" id="ssBakMsg" style="margin:6px 0 0"></p></div>` : `<div class="sec"><h3>내 목록 올리기</h3><label class="toggle"><input type="checkbox" id="ssAuto" ${c.autoShare ? 'checked' : ''}><span><b>목록을 저절로 올리기</b><br><small>이 자료실을 열어 둔 동안 6시간마다, 그리고 분석이 끝날 때마다 올려요.</small></span></label>
+  <div class="inl"><button class="btn" type="button" id="ssUp">내 목록 지금 올리기</button><span class="hint" id="ssUpMsg">${c.listAt ? `마지막으로 올린 때: ${esc(new Date(c.listAt).toLocaleString('ko-KR'))}` : '아직 올린 적이 없어요.'}</span></div></div>`}
   </div><div class="foot"><button class="btn" data-close type="button">취소</button><button class="btn pri" id="ssSave" type="button">저장</button></div>`, 'wide');
   const drawLinks = () => {
     d.querySelector('#ssLinks').innerHTML = links.map((l, i) => `<div class="sslink" data-i="${i}"><input type="text" class="n" value="${esc(l.name)}" placeholder="이름 (예: 세계지리 자료실)" aria-label="자료실 이름"><input type="text" class="u" value="${esc(l.url)}" placeholder="https://claude.ai/artifact/…" aria-label="자료실 주소"><button type="button" class="btn sm" data-rm="${i}" aria-label="연결 끊기">✕</button></div>`).join('') || '<p class="mute" style="margin:0">연결한 자료실이 없어요.</p>';
@@ -2975,14 +2991,71 @@ function openSite() {
     if (selfUrl && !okUrl(selfUrl)) { note('이 자료실 주소가 올바르지 않아요. claude.ai 아티팩트 주소를 붙여 넣어 주세요.'); return null; }
     const ls = links.filter((l) => l.name || l.url);
     for (const l of ls) { if (!l.name) { note('연결한 자료실의 이름을 적어 주세요.'); return null; } if (!okUrl(l.url)) { note(`'${l.name}'의 주소가 올바르지 않아요. claude.ai 아티팩트 주소를 붙여 넣어 주세요.`); return null; } if (libKey(l.url) === libKey(selfUrl)) { note('이 자료실 자신은 연결할 수 없어요.'); return null; } }
-    return { siteName: d.querySelector('#ssName').value.trim() || '지리 자료실', theme: d.querySelector('[name=ssTh]:checked').value, selfUrl, links: ls, autoShare: d.querySelector('#ssAuto').checked };
+    return { siteName: d.querySelector('#ssName').value.trim() || '지리 자료실', theme: d.querySelector('[name=ssTh]:checked').value, selfUrl, links: ls, autoShare: LOCAL ? false : d.querySelector('#ssAuto').checked };
   };
   d.querySelector('#ssSave').onclick = async () => { const v = collect(); if (!v) return; try { await put('config/main', { ...S.cfg, ...v }); S.cfg = { ...S.cfg, ...v }; applyTheme(); closeDlg(); note('사이트 설정을 저장했어요.', 'ok'); } catch (e) { note(errText(e, 'write'), 'bad'); } };
+  if (LOCAL) { wireLocalSettings(d, collect); return; }
   d.querySelector('#ssUp').onclick = async (e) => {
     const v = collect(); if (!v) return; const btn = e.target; btn.disabled = true; const m = (t) => { const x = d.querySelector('#ssUpMsg'); if (x) x.textContent = t; };
     try { await put('config/main', { ...S.cfg, ...v }); S.cfg = { ...S.cfg, ...v }; applyTheme(); const n = await uploadList(m); m(`자료 ${n}건의 목록을 드라이브에 올렸어요.`); }
     catch (x) { m(libErr(x)); } finally { btn.disabled = false; }
   };
+}
+
+
+/* ---------- GitHub 버전(브라우저 저장) 전용 ---------- */
+async function importListFile(file) {
+  let data; try { data = JSON.parse(await file.text()); } catch (e) { return note('목록 파일을 읽지 못했어요. 다른 자료실에서 \'내 목록 파일로 내보내기\'로 만든 .json 파일인지 확인해 주세요.', 'bad'); }
+  if (!data || !Array.isArray(data.items) || !data.lib) return note('지리 자료실 목록 파일이 아니에요.', 'bad');
+  const url = String(data.lib.url || ''); if (!okUrl(url)) return note('목록 파일에 그 자료실 주소가 없어요. 그 자료실의 사이트 설정에서 \'이 자료실 주소\'를 적은 뒤 다시 내보내 달라고 해 주세요.', 'bad');
+  if (libKey(url) === libKey(selfUrlOf())) return note('이 자료실 자신의 목록이에요. 다른 자료실의 목록 파일을 골라 주세요.');
+  const links = (S.cfg.links || []).slice(); let link = links.find((l) => libKey(l.url) === libKey(url));
+  if (!link) { link = { name: String(data.lib.name || '다른 자료실').slice(0, 60), url }; links.push(link); await put('config/main', { ...S.cfg, links }); S.cfg.links = links; }
+  try { const n = await ingestList(link, data); S.f = { t: 'remote', key: libKey(url) }; note(`'${link.name}'의 자료 ${n}건 목록을 가져왔어요.`, 'ok'); if (S.view !== 'explore') location.hash = 'explore'; render(); }
+  catch (e) { note(libErr(e), 'bad'); }
+}
+document.addEventListener('change', (e) => { const x = e.target.closest('[data-rimport]'); if (x && x.files[0]) { const f = x.files[0]; x.value = ''; if ($('#ov') && !$('#ov').classList.contains('hide') && x.closest('#ov')) closeDlg(); importListFile(f); } });
+function wireLocalSettings(d, collect) {
+  const km = (t) => { const x = d.querySelector('#ssKeyMsg'); if (x) x.textContent = t; };
+  d.querySelector('#ssExp').onclick = async () => {
+    const v = collect(); if (!v) return;
+    try { await put('config/main', { ...S.cfg, ...v }); S.cfg = { ...S.cfg, ...v }; applyTheme(); } catch (e) {}
+    const json = JSON.stringify(buildList());
+    await saveFile(`${LIST_PREFIX}${(S.cfg.siteName || '지리 자료실').replace(/[^\p{L}\p{N} ._-]/gu, ' ').trim()}.json`.replace(/\.json\.json$/, '.json'), new Blob([json], { type: 'application/json' }));
+    d.querySelector('#ssUpMsg').textContent = `자료 ${S.items.length}건의 목록을 내보냈어요.`;
+  };
+  d.querySelector('#ssKeySave').onclick = () => {
+    const k = d.querySelector('#ssKey').value.trim(); if (!k) return km('키를 적어 주세요.');
+    if (!/^sk-ant-/.test(k)) return km('Anthropic API 키는 보통 sk-ant- 로 시작해요. 다시 확인해 주세요.');
+    LOCAL.setKey(k); km('키를 저장했어요. 새 키를 쓰려면 페이지를 새로 고쳐요…'); setTimeout(() => location.reload(), 900);
+  };
+  const del = d.querySelector('#ssKeyDel'); if (del) del.onclick = () => { LOCAL.setKey(''); km('키를 지웠어요. 페이지를 새로 고쳐요…'); setTimeout(() => location.reload(), 900); };
+  const test = d.querySelector('#ssKeyTest'); if (test) test.onclick = async () => {
+    test.disabled = true; km('연결을 시험하는 중이에요…');
+    try { const r = await sample.json('연결 시험이야. {"ok":true} 만 답해.', { modelTier: 'quick' }); km(r && r.ok ? 'AI 연결이 잘 돼요.' : 'AI가 답했지만 형식이 달라요. 분석은 될 수 있어요.'); }
+    catch (e) { km(e && e.keyBad ? 'API 키가 올바르지 않아요. 키를 다시 확인해 주세요.' : e && e.reason === 'usage_limit' ? 'Anthropic 계정의 크레딧이 모자라요. console.anthropic.com에서 확인해 주세요.' : e && e.code === 'rate_limited' ? '요청이 몰렸어요. 잠시 뒤 다시 해 주세요.' : '연결하지 못했어요. 인터넷 연결과 키를 확인해 주세요.'); }
+    finally { test.disabled = false; }
+  };
+  LOCAL.persisted().then((p) => { const x = d.querySelector('#ssPer'); if (!x) return; x.innerHTML = p ? '<b class="ok">브라우저가 이 자료를 지우지 않도록 보존하고 있어요.</b>' : '<span class="chk">브라우저 저장 공간이 모자라면 자료가 지워질 수 있어요.</span> <button class="btn sm" type="button" id="ssPersist">지워지지 않게 요청하기</button>'; const b = d.querySelector('#ssPersist'); if (b) b.onclick = async () => { const ok = await LOCAL.persist(); x.innerHTML = ok ? '<b class="ok">보존을 허락받았어요.</b>' : '<span class="chk">브라우저가 아직 허락하지 않았어요. 이 사이트를 북마크하거나 자주 열면 허락될 수 있어요. 백업을 꼭 내보내 주세요.</span>'; }; });
+  const bm = (t) => { const x = d.querySelector('#ssBakMsg'); if (x) x.textContent = t; };
+  d.querySelector('#ssBak').onclick = async (e) => {
+    const b = e.target; b.disabled = true;
+    try { const blob = await LOCAL.exportBackup(d.querySelector('#ssWithOrig').checked, bm); const day = new Date(); const ds = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`; bm(`백업 파일을 만들었어요 (${fmtMB(blob.size)}).`); await saveFile(`${(S.cfg.siteName || '지리 자료실').replace(/[^\p{L}\p{N} ._-]/gu, ' ').trim()} 백업 ${ds}.zip`, blob); }
+    catch (x) { console.error(x); bm('백업을 만들지 못했어요. 저장 공간이 모자라면 원본 PDF를 빼고 다시 해 보세요.'); } finally { b.disabled = false; }
+  };
+  d.querySelector('#ssRes').onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    const replace = await ask('백업 가져오기', `'${f.name}'을 가져와요. '모두 바꾸기'를 누르면 지금 이 브라우저의 자료를 모두 지우고 백업으로 바꿔요. '취소'를 누르면 지금 자료에 합쳐요(같은 자료는 백업 것으로 바뀌어요).`, '모두 바꾸기', true);
+    const dd = dialog(`<header><h2>백업 가져오는 중…</h2></header><div class="body"><p id="rsMsg" style="margin:0">파일을 읽는 중이에요. 창을 닫지 말아 주세요.</p></div>`); $('#ov').dataset.busy = '1';
+    try { const r = await LOCAL.importBackup(new Uint8Array(await f.arrayBuffer()), replace, (t) => { const x = dd.querySelector('#rsMsg'); if (x) x.textContent = t; }); dd.querySelector('#rsMsg').textContent = `자료 ${r.docs}건, 파일 ${r.files}개를 가져왔어요. 페이지를 새로 고쳐요…`; setTimeout(() => location.reload(), 1200); }
+    catch (x) { delete $('#ov').dataset.busy; closeDlg(); note((x && x.message) || '백업을 가져오지 못했어요.', 'bad'); }
+  };
+}
+if (LOCAL) {
+  setTimeout(() => {
+    if (LOCAL.noSW) return note('이 브라우저에서는 저장한 그림을 보여 줄 수 없어요(서비스 워커를 쓸 수 없는 모드예요). 일반 창의 크롬·엣지·사파리로 열어 주세요.', 'bad');
+    try { if (!localStorage.getItem('geo-local-intro')) { localStorage.setItem('geo-local-intro', '1'); note('GitHub 버전이에요. 자료는 이 브라우저에 저장돼요. 가끔 교과서 → 사이트 설정에서 백업을 내보내 주세요.', 'ok'); } } catch (e) {}
+  }, 1500);
 }
 
 /* ---------- 시작 ---------- */
