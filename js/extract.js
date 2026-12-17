@@ -252,7 +252,7 @@
   /* 차례 */
   const TOC_HEAD = /차\s*례|목\s*차|CONTENTS/i;
   const ROMAN = 'ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ';
-  function isTocLike(lines) { return rows(lines).filter((l) => /\d{1,3}\s*$/.test(l.t) && l.t.length > 3).length >= 5; }
+  function isTocLike(lines) { return rows(lines).filter((l) => (/\d{1,3}\s*$/.test(l.t) || /^\s*\d{1,3}\s+\S/.test(l.t)) && l.t.length > 3).length >= 5; }
   function rows(lines) {
     const rs = [];
     for (const l of lines.map((q) => ({ ...q, cy: q.cy ?? q.y + q.h / 2 })).sort((a, b) => a.cy - b.cy || a.x - b.x)) {
@@ -266,6 +266,7 @@
     for (const l of rows(lines)) {
       const t = l.t.replace(/\s+/g, ' ').trim();
       let m = t.match(/^(.*?\S)[\s·.…‥_-]{1,}(\d{1,3})$/);
+      if (!m) { const f = t.match(/^(\d{1,3})\s+(\D.*\S)$/); if (f) m = [t, f[2], f[1]]; }
       if (!m) {
         if (new RegExp('^[' + ROMAN + ']').test(t) || /^\d{1,2}\.\s*\D/.test(t) || /^\(\d+\)/.test(t)) m = [t, t, ''];
         else continue;

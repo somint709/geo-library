@@ -827,6 +827,8 @@ async function openUpload(files) {
       d.querySelector('#upStore').textContent = `고른 파일 ${fmtMB(tot)} · 남은 공간 ${fmtMB(free)} (전체 ${fmtMB(u.maxBytes)})`;
     } else d.querySelector('#upStore').textContent = `고른 파일 ${fmtMB(tot)} · 남은 공간을 확인하지 못했어요.`;
     d.querySelector('#upWarn').innerHTML = u && picked.length && need > free ? `<p class="warnbox">공간이 모자랄 수 있어요. 원본(${fmtMB(tot)})과 잘라 낸 그림을 저장하려면 약 ${fmtMB(need)}가 필요해요. 쓰지 않는 교과서를 지우거나 파일 수를 줄여 주세요.</p>` : '';
+    const big = picked.filter((f) => f.size > 200e6);
+    if (big.length) d.querySelector('#upWarn').insertAdjacentHTML('beforeend', `<p class="warnbox">아주 큰 파일이 있어요 (${big.map((f) => `${esc(f.name)} ${fmtMB(f.size)}`).join(', ')}). 브라우저 메모리가 모자라 멈추거나 오래 걸릴 수 있어요. 가능하면 PDF를 단원별로 나누거나 용량을 줄여 올려 주세요. 올리는 동안에는 이 창을 닫거나 새로 고치지 말아 주세요.</p>`);
     d.querySelector('#upGo').disabled = !picked.length;
   };
   d.querySelector('#upFiles').onchange = (e) => { picked = picked.concat([...e.target.files]); showFiles(); };
@@ -942,7 +944,7 @@ async function runJob(id) {
     const file = S.files.get(id);
     let bytes = null, fileDoc = null;
     if (file) { bytes = new Uint8Array(await file.arrayBuffer()); fileDoc = await openPdf(bytes.slice()); }
-    else if (!(book.chunks && book.chunks.length && book.chunks[book.chunks.length - 1].to >= book.pdfPages && book.pdfPages)) throw { code: 'needfile' };
+    else if (!(book.chunks && book.chunks.length && book.pdfPages)) throw { code: 'needfile' };
     src = srcFor(book, fileDoc);
     const n = fileDoc ? fileDoc.numPages : book.pdfPages;
     if (!book.pdfPages) { await patch('books/' + id, { pdfPages: n }); book = { ...book, pdfPages: n }; }
@@ -951,11 +953,7 @@ async function runJob(id) {
       check(); await readToc(id, src, n, useAI, ctl, stage);
       book = bookOf(id) || book;
     }
-    if (job.mode !== 're') {
-      check();
-      const last = book.chunks && book.chunks.length ? book.chunks[book.chunks.length - 1].to : 0;
-      if (last < n) { if (!bytes) throw { code: 'needfile' }; await stage('save'); await saveOriginal(id, bytes, n, last, check); }
-    }
+    const saveTo = async (upto) => { const done = savedUpTo(bookOf(id) || book); if (bytes && done < Math.min(n, upto)) await saveOriginal(id, bytes, n, done, check, upto); };
     let pages = job.pages && job.pages.length ? job.pages : null;
     if (!pages) { const r = parseRange(job.range, n); pages = []; for (let p = 1; p <= n; p++) if (!r || r.has(p)) pages.push(p); await stage('pages', { pages, total: pages.length, idx: 0 }); }
     else await stage('pages', { total: pages.length });
@@ -965,6 +963,8 @@ async function runJob(id) {
     while (idx < pages.length) {
       check(); if (idx % 5 === 0) await lock();
       const p = pages[idx], t0 = Date.now();
+      if (job.mode !== 're') await saveTo(p + 11);
+      if (!bytes && p > savedUpTo(bookOf(id) || book)) throw { code: 'needfile' };
       let mode, tries = 0;
       for (;;) {
         try { mode = await analyzePage(bookOf(id) || book, src, p, useAI, job.opts || {}, ctl, body); break; }
@@ -979,6 +979,7 @@ async function runJob(id) {
       await patch('books/' + id, { pageState: { [p]: mode.mode }, ...(body && !book.bodyFont ? { bodyFont: body } : {}) });
       await setJob(id, { idx, avgMs: Math.round(avg), msg: '' }); job = { ...job, idx, avgMs: avg };
     }
+    if (job.mode !== 're' && savedUpTo(bookOf(id) || book) < n) { if (!bytes) throw { code: 'needfile' }; check(); await stage('save'); await saveTo(n); }
     check(); await stage('merge'); await mergeBook(id, check);
     await stage('group');
     const bk = bookOf(id);
@@ -1007,15 +1008,17 @@ async function runJob(id) {
     else if (c === 'needfile') await setJob(id, { state: 'needfile', msg: errText(e) });
     else if (c === 'rate_limited' && e.reason === 'usage_limit') await setJob(id, { state: 'paused', msg: errText(e, 'ai') });
     else { console.error(e); await setJob(id, { state: 'error', msg: errText(e, e && e.where) }); }
-  } finally { S.ctl.delete(id); S.session.delete(id); if (src) src.close(); render(); }
+  } finally { S.ctl.delete(id); S.session.delete(id); libDocs.delete(id); if (src) src.close(); render(); }
 }
 
 /* ---------- 원본 저장: 쪽 묶음 조각으로 ---------- */
-async function saveOriginal(id, bytes, n, from0, check) {
+const libDocs = new Map();
+function savedUpTo(b) { let e = 0; for (const c of (b.chunks || []).slice().sort((x, y) => x.from - y.from)) { if (c.from > e + 1) break; e = Math.max(e, c.to); } return e; }
+async function saveOriginal(id, bytes, n, from0, check, upto = n) {
   const L = await pdflib();
   let chunks = (bookOf(id).chunks || []).slice();
-  let srcDoc = null;
-  try { srcDoc = await L.PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false }); } catch (e) { srcDoc = null; }
+  let srcDoc = libDocs.get(id);
+  if (srcDoc === undefined) { try { srcDoc = await L.PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false }); } catch (e) { srcDoc = null; } libDocs.set(id, srcDoc); }
   if (!srcDoc) {
     if (bytes.length > 31.5e6) throw { code: 'too_large' };
     const up = await upload(new Blob([bytes], { type: 'application/pdf' }));
@@ -1023,7 +1026,7 @@ async function saveOriginal(id, bytes, n, from0, check) {
   }
   const make = async (a, b) => { const d = await L.PDFDocument.create(); const ps = await d.copyPages(srcDoc, Array.from({ length: b - a + 1 }, (_, i) => a - 1 + i)); ps.forEach((p) => d.addPage(p)); return d.save({ useObjectStreams: true }); };
   let step = 12;
-  for (let a = from0 + 1; a <= n;) {
+  for (let a = from0 + 1; a <= n && a <= upto;) {
     check();
     let b = Math.min(n, a + step - 1), out = await make(a, b);
     while (out.length > 30e6 && b > a) { b = a + Math.floor((b - a) / 2); out = await make(a, b); }
@@ -1034,7 +1037,7 @@ async function saveOriginal(id, bytes, n, from0, check) {
     await setJob(id, { msg: `원본 저장 ${b}/${n}쪽` });
     a = b + 1;
   }
-  await setJob(id, { msg: '' });
+  if (savedUpTo(bookOf(id) || { chunks }) >= n) { libDocs.delete(id); await setJob(id, { msg: '' }); }
 }
 
 /* ---------- 쪽 그리기와 블록 ---------- */
@@ -1159,7 +1162,7 @@ async function savePageItems(book, p, list, canvas, by) {
 }
 
 /* ---------- 차례 읽기 ---------- */
-async function readToc(id, src, n, useAI, ctl, stage) {
+async function readToc(id, src, n, useAI, ctl, stage, forcePages) {
   const book = bookOf(id);
   await stage('tocfind');
   const L = Math.min(20, n), pages = [];
@@ -1170,8 +1173,14 @@ async function readToc(id, src, n, useAI, ctl, stage) {
     pages.push({ p, items, lines, text: lines.map((l) => l.t).join('\n') }); pg.cleanup();
   }
   let tocPages = [];
-  const start = pages.find((x) => G.TOC_HEAD.test(x.text.slice(0, 300)) && (G.isTocLike(x.lines) || x.lines.length > 6));
-  if (start) { tocPages = [start.p]; for (let p = start.p + 1; p <= Math.min(L, start.p + 7); p++) { if (G.isTocLike(pages[p - 1].lines)) tocPages.push(p); else break; } }
+  const start = forcePages ? null : pages.find((x) => G.TOC_HEAD.test(x.text.slice(0, 300)) && (G.isTocLike(x.lines) || x.lines.length > 6));
+  if (forcePages) tocPages = forcePages.filter((p) => p >= 1 && p <= n);
+  else if (start) {
+    tocPages = [start.p];
+    for (let p = start.p + 1; p <= Math.min(L, start.p + 7); p++) { if (G.isTocLike(pages[p - 1].lines)) tocPages.push(p); else break; }
+    if (useAI) for (let p = start.p + 1; p <= Math.min(n, start.p + 3); p++) if (!tocPages.includes(p)) tocPages.push(p);
+    tocPages.sort((a, b) => a - b);
+  }
   else if (useAI) {
     try {
       const k = Math.min(12, n, S.aiLim.images.maxCount); const imgs = [];
@@ -1199,10 +1208,11 @@ async function readToc(id, src, n, useAI, ctl, stage) {
       for (let i = 0; i < tocPages.length; i += per) {
         const grp = tocPages.slice(i, i + per); const imgs = [];
         for (const p of grp) { const pg = await src.page(p); imgs.push(await toBlob(await renderPage(pg, 1400), 'image/jpeg', 0.85)); pg.cleanup(); }
-        const txt = grp.map((p) => pages[p - 1] ? pages[p - 1].text : '').join('\n').slice(0, 8000);
+        const txt = grp.map((p) => (pages[p - 1] ? pages[p - 1].text : '')).join('\n').slice(0, 8000);
         const prev = toc.length ? toc[toc.length - 1].title : '';
         const r = await askAI(`이미지는 지리 교과서 '${book.name}'의 차례 쪽이야 (PDF ${grp.join(', ')}쪽${tocPages.length > per ? `, 차례 전체 ${tocPages.length}쪽 가운데 ${Math.floor(i / per) + 1}번째 묶음` : ''}).
 대단원(level 1)·중단원(level 2)·소단원(level 3)을 하나도 빠짐없이 차례에 실린 순서대로 적어. 여러 쪽에 걸친 차례면 이 묶음의 끝까지 모두 적어.
+이 묶음에 차례가 아닌 쪽(표지, 머리말, 이 책의 구성, 본문 등)이 섞여 있으면 그 쪽은 무시해. 한 쪽이 양쪽 두 단으로 나뉘어 있으면 왼쪽 단을 먼저, 오른쪽 단을 나중에 읽어.
 page는 차례에 인쇄된 쪽 번호 숫자 그대로 적고, 쪽 번호가 없는 단원은 null.
 ${prev ? `앞 묶음의 마지막 단원은 "${prev}"이었어. 그 뒤부터 이어서 적어.\n` : ''}참고용 PDF 글자 (순서가 섞였을 수 있어):
 ${txt || '(글자 정보 없음)'}
@@ -1215,7 +1225,7 @@ JSON 하나만: {"units":[{"level":1,"title":"Ⅰ. 국토 인식과 지리 정�
       if (toc.length) how = 'ai';
     } catch (e) { if (e && (e.code === 'cancelled' || (e.code === 'rate_limited' && e.reason === 'usage_limit'))) throw e; toc = []; }
   }
-  if (!toc.length && tocPages.length) toc = G.parseTocLines(tocPages.flatMap((p) => (pages[p - 1] ? pages[p - 1].lines : [])));
+  if (!toc.length && tocPages.length) { for (const p of tocPages) { let ls; if (pages[p - 1]) ls = pages[p - 1].lines; else { const pg = await src.page(p); const vp = pg.getViewport({ scale: 1 }); ls = G.toLines(G.textItems(await pg.getTextContent(), vp)); pg.cleanup(); } toc.push(...G.parseTocLines(ls)); } }
   if (!toc.length) { toc = [{ level: 1, title: book.name, page: null }]; how = 'file'; }
   for (let i = toc.length - 1; i >= 0; i--) if (toc[i].page == null && toc[i + 1]) toc[i].page = toc[i + 1].page;
   toc.forEach((u) => (u.id = uid('u')));
@@ -1277,7 +1287,9 @@ function openBookDlg(id) {
   <p class="mute" style="margin:8px 0 0">다시 분석하면 그 쪽에서 자동으로 찾은 자료는 새 결과로 바뀌어요.</p>
   <div style="margin-top:12px"><button class="btn" id="rText" type="button">자료 글 모두 다시 뽑기 (AI 안 씀)</button></div><p id="rMsg" class="mute" style="margin:6px 0 0"></p></div>
   <div class="sec"><h3>글 검사</h3><p class="mute" style="margin:0 0 8px">띄어쓰기가 빠졌거나 통계표·그래프 숫자 순서가 섞인 것 같은 자료에는 '확인 필요'를 붙여요. 이런 자료만 한꺼번에 AI로 다시 읽을 수 있어요.</p><p id="tcMsg" style="margin:0 0 8px"></p><div class="inl"><button class="btn" id="tcGo" type="button"></button><button class="btn hide" id="tcStop" type="button">멈추기</button></div></div>
-  <div class="sec"><h3>단원 목록</h3><p class="mute" style="margin:0 0 8px">쪽은 교과서에 인쇄된 쪽 번호예요. 단원을 지우거나 고쳐도 자료는 지워지지 않아요.</p><div class="toc" id="tocEd"></div>
+  <div class="sec"><h3>단원 목록</h3><p class="mute" style="margin:0 0 8px">쪽은 교과서에 인쇄된 쪽 번호예요. 단원을 지우거나 고쳐도 자료는 지워지지 않아요.</p>
+  <div class="inl" style="margin-bottom:10px">차례가 있는 PDF 쪽 <input type="text" id="tPages" value="${esc((b.tocPages || []).join(', '))}" placeholder="예: 4-5" style="width:8em" aria-label="차례가 있는 PDF 쪽"><button class="btn" type="button" id="tReread">차례 쪽에서 목차 다시 읽기</button></div><p class="mute" id="tMsg" style="margin:-4px 0 10px">목차가 일부만 잡혔다면 차례가 실린 PDF 쪽을 모두 적고 다시 읽어 주세요. 지금 목록은 새로 읽은 목록으로 바뀌어요.</p>
+  <div class="toc" id="tocEd"></div>
   <div class="inl" style="margin-top:10px"><button class="btn" id="tAdd" type="button">+ 단원 추가</button><button class="btn pri" id="tSave" type="button">단원 목록 저장</button></div></div>
   <div class="sec"><h3>원본</h3><p style="margin:0 0 8px" id="bOrig"></p><div class="inl"><label class="btn" style="display:inline-flex;align-items:center">원본 PDF 다시 고르기<input type="file" accept=".pdf,application/pdf" class="hide" id="bRepick"></label><button class="btn" type="button" id="bToDrive">구글 드라이브로 옮기기</button></div><p class="mute" id="bOrigMsg" style="margin:8px 0 0">원본이 없는 쪽이 있으면 처음 올린 PDF와 같은 파일을 골라 주세요. 쪽수를 확인한 뒤 없는 쪽만 다시 저장해요.</p></div>
   <div class="sec"><h3>교과서 지우기</h3><p class="mute" style="margin:0 0 8px">교과서와 원본, 잘라 낸 자료가 모두 지워져요.</p><button class="btn bad" id="bDel" type="button">이 교과서 지우기</button></div>
@@ -1297,6 +1309,14 @@ function openBookDlg(id) {
     drawToc();
   });
   d.querySelector('#tAdd').onclick = () => { readRows(); rows.push({ id: uid('u'), level: 2, title: '', page: null }); drawToc(); d.querySelector('#tocEd').lastElementChild?.querySelector('.t')?.focus(); };
+  d.querySelector('#tReread').onclick = async (e) => {
+    const bk = bookOf(id); const r = parseRange(d.querySelector('#tPages').value, bk.pdfPages); const m = (t) => { const x = $('#tMsg'); if (x) x.textContent = t; };
+    if (!r || !r.size) return m('차례가 있는 PDF 쪽을 \'4-5\'처럼 적어 주세요.');
+    if (!bk.chunks || !bk.chunks.length) return m(errText({ code: 'needfile' }));
+    e.target.disabled = true; m(aiReady() ? 'AI가 차례 쪽을 읽는 중이에요…' : '차례 쪽 글자로 목차를 만드는 중이에요…');
+    try { await rereadToc(id, [...r].sort((a, c) => a - c)); openBookDlg(id); const nb = bookOf(id); $('#tMsg').textContent = `목차를 다시 읽었어요. 단원 ${(nb.toc || []).length}개예요.`; }
+    catch (x) { m(errText(x, 'ai')); } finally { const t = $('#tReread'); if (t) t.disabled = false; }
+  };
   d.querySelector('#tSave').onclick = async () => { readRows(); const toc = rows.filter((u) => u.title.trim()).map((u) => ({ id: u.id || uid('u'), level: u.level, title: u.title.trim(), page: u.page })); try { await patch('books/' + id, { toc, tocSource: 'edit' }); note('단원 목록을 저장했어요.', 'ok'); } catch (e) { note(errText(e, 'write'), 'bad'); } };
   d.querySelector('#bSave').onclick = async () => {
     const name = d.querySelector('#bName').value.trim(); const sub = d.querySelector('#bSub').value; if (!name) return;
@@ -2044,12 +2064,12 @@ async function relinkAll(subId, baseId, keep) {
   for (const o of others) await mapBook(o.id, aiReady(), { paused: false, abort: null }, false);
   note('기준 교과서를 바꾸고 연결을 새로 맞췄어요.', 'ok');
 }
-async function rereadToc(bookId) {
+async function rereadToc(bookId, pagesForced) {
   const b = bookOf(bookId);
   if (!b.chunks || !b.chunks.length) return note(errText({ code: 'needfile' }), 'bad');
   const src = srcFor(b, null); const ctl = { paused: false, abort: null };
   try {
-    await readToc(bookId, src, b.pdfPages, aiReady(), ctl, async () => {});
+    await readToc(bookId, src, b.pdfPages, aiReady(), ctl, async () => {}, pagesForced);
     const sub = subOf(b.subjectId); const c = commonOf(sub);
     if (c && c.bookId === bookId) await buildCommon(sub.id, bookId, true); else await mapBook(bookId, aiReady(), ctl, false);
     note('차례 쪽에서 목차를 다시 읽고 기준 목차에 이었어요.', 'ok');
