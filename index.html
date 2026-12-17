@@ -213,7 +213,7 @@ a.btn[aria-disabled=true]{opacity:.4;pointer-events:none}
 </style>
 <section id="v-books" class="hide">
   <div class="wrap">
-    <div class="vhead"><h2>교과서</h2><span class="mute" id="storeLine"></span><button class="btn sm hide" id="storBtn" type="button">저장 공간·드라이브</button><button class="btn sm hide" id="siteBtn" type="button">사이트 설정</button></div>
+    <div class="vhead"><h2>교과서</h2><small class="mute" title="자료실 프로그램 버전">버전 12.17-13:10</small><span class="mute" id="storeLine"></span><button class="btn sm hide" id="storBtn" type="button">저장 공간·드라이브</button><button class="btn sm hide" id="siteBtn" type="button">사이트 설정</button></div>
     <div class="subs" id="subs"></div>
     <div class="books" id="books"></div>
   </div>
@@ -1057,12 +1057,12 @@ async function saveOriginal(id, bytes, n, from0, check, upto = n, raster = null)
     let b = Math.min(n, a + step - 1), out = await make(a, b);
     while (out.length > 30e6 && b > a) { b = a + Math.floor((b - a) / 2); out = await make(a, b); }
     let flat = false;
-    if (out.length > 31.5e6) {
+    if (out.length > (LOCAL ? 400e6 : 31.5e6)) {
       /* 한 쪽만으로 32MB가 넘으면(아주 큰 사진이 든 쪽) 그 쪽을 고화질 그림으로 바꿔 저장해요 */
       if (!raster) throw { code: 'too_large' };
       const r = await raster(a); const d = await L.PDFDocument.create(); const img = await d.embedJpg(r.jpg);
       const pg = d.addPage([r.w, r.h]); pg.drawImage(img, { x: 0, y: 0, width: r.w, height: r.h }); out = await d.save(); flat = true;
-      if (out.length > 31.5e6) throw { code: 'too_large' };
+      if (out.length > (LOCAL ? 400e6 : 31.5e6)) throw { code: 'too_large' };
     }
     const up = await upload(new Blob([out], { type: 'application/pdf' }));
     chunks.push({ id: up.id, from: a, to: b, size: up.sizeBytes, ...(flat ? { flat: true } : {}) });
